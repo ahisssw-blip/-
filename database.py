@@ -339,6 +339,53 @@ def init_db() -> None:
                 can_restrict INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS referral_settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                enabled INTEGER NOT NULL DEFAULT 0,
+                channel_id INTEGER,
+                count_hours INTEGER NOT NULL DEFAULT 48,
+                points_required INTEGER NOT NULL DEFAULT 100,
+                free_duration_days INTEGER NOT NULL DEFAULT 30,
+                updated_at TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS referral_invite_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                referrer_user_id INTEGER NOT NULL,
+                channel_id INTEGER NOT NULL,
+                invite_link TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','revoked')),
+                UNIQUE(referrer_user_id, channel_id)
+            );
+            CREATE TABLE IF NOT EXISTS referrals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                referrer_user_id INTEGER NOT NULL,
+                referred_user_id INTEGER NOT NULL,
+                channel_id INTEGER NOT NULL,
+                invite_link TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'join_requested' CHECK(status IN ('join_requested','approved_pending','counted','revoked','rejected')),
+                requested_at TEXT NOT NULL,
+                approved_at TEXT,
+                count_expires_at TEXT,
+                counted_at TEXT,
+                revoked_at TEXT,
+                revoke_reason TEXT NOT NULL DEFAULT '',
+                UNIQUE(referred_user_id, channel_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_referrals_status_expiry ON referrals(status, count_expires_at);
+            CREATE TABLE IF NOT EXISTS free_subscription_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                points_reserved INTEGER NOT NULL,
+                duration_days INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+                actor INTEGER,
+                created_at TEXT NOT NULL,
+                decided_at TEXT,
+                reject_reason TEXT NOT NULL DEFAULT ''
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_one_pending_free_request
+                ON free_subscription_requests(user_id) WHERE status='pending';
             
             CREATE TABLE IF NOT EXISTS channel_ban_log (
                 user_id INTEGER NOT NULL,
@@ -625,34 +672,77 @@ def init_db() -> None:
         ):
             _ensure_column(conn, "broadcast_log", column, declaration)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status, expires_at)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, id DESC)")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status, expires_at)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, id DESC)"
+        )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_pay_code ON payments(pay_code)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_payment_transactions_source ON payment_transactions(source_type, source_id)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_channel_invites_user ON channel_invites(user_id, status)")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_payment_transactions_source ON payment_transactions(source_type, source_id)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_channel_invites_user ON channel_invites(user_id, status)"
+        )
         # Backfill the unified reference table conservatively. Conflicts remain
         # visible in the legacy rows and are not silently reassigned.
-        for row in conn.execute("SELECT id,user_id,pay_method,pay_code,status,created_at,updated_at FROM payments WHERE TRIM(COALESCE(pay_code,''))<>'' AND transaction_id IS NULL").fetchall():
+        for row in conn.execute(
+            "SELECT id,user_id,pay_method,pay_code,status,created_at,updated_at FROM payments WHERE TRIM(COALESCE(pay_code,''))<>'' AND transaction_id IS NULL"
+        ).fetchall():
             normalized = normalize_payment_reference(row["pay_code"])
             try:
                 cursor = conn.execute(
                     "INSERT INTO payment_transactions(normalized_txid,raw_txid,pay_method,source_type,source_id,user_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (normalized, row["pay_code"], row["pay_method"] or "", "payment", row["id"], row["user_id"], row["status"] or "pending", row["created_at"] or now_text, row["updated_at"] or now_text),
+                    (
+                        normalized,
+                        row["pay_code"],
+                        row["pay_method"] or "",
+                        "payment",
+                        row["id"],
+                        row["user_id"],
+                        row["status"] or "pending",
+                        row["created_at"] or now_text,
+                        row["updated_at"] or now_text,
+                    ),
                 )
-                conn.execute("UPDATE payments SET transaction_id=? WHERE id=?", (cursor.lastrowid, row["id"]))
+                conn.execute(
+                    "UPDATE payments SET transaction_id=? WHERE id=?", (cursor.lastrowid, row["id"])
+                )
             except sqlite3.IntegrityError:
-                logger.warning("Legacy payment reference conflict retained for payment_id=%s", row["id"])
-        for row in conn.execute("SELECT id,user_id,gateway,txid,status,created_at,updated_at FROM offer_payments WHERE TRIM(COALESCE(txid,''))<>'' AND transaction_id IS NULL").fetchall():
+                logger.warning(
+                    "Legacy payment reference conflict retained for payment_id=%s", row["id"]
+                )
+        for row in conn.execute(
+            "SELECT id,user_id,gateway,txid,status,created_at,updated_at FROM offer_payments WHERE TRIM(COALESCE(txid,''))<>'' AND transaction_id IS NULL"
+        ).fetchall():
             normalized = normalize_payment_reference(row["txid"])
             try:
                 cursor = conn.execute(
                     "INSERT INTO payment_transactions(normalized_txid,raw_txid,pay_method,source_type,source_id,user_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (normalized, row["txid"], row["gateway"] or "", "offer_payment", row["id"], row["user_id"], row["status"] or "pending", row["created_at"] or now_text, row["updated_at"] or now_text),
+                    (
+                        normalized,
+                        row["txid"],
+                        row["gateway"] or "",
+                        "offer_payment",
+                        row["id"],
+                        row["user_id"],
+                        row["status"] or "pending",
+                        row["created_at"] or now_text,
+                        row["updated_at"] or now_text,
+                    ),
                 )
-                conn.execute("UPDATE offer_payments SET transaction_id=? WHERE id=?", (cursor.lastrowid, row["id"]))
+                conn.execute(
+                    "UPDATE offer_payments SET transaction_id=? WHERE id=?",
+                    (cursor.lastrowid, row["id"]),
+                )
             except sqlite3.IntegrityError:
-                logger.warning("Legacy offer payment reference conflict retained for payment_id=%s", row["id"])
+                logger.warning(
+                    "Legacy offer payment reference conflict retained for payment_id=%s", row["id"]
+                )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_temp_payment_expiry ON temporary_payment_links(status, expires_at)"
         )
@@ -1217,14 +1307,34 @@ def db_remove_global_ban(user_id: int) -> None:
         conn.commit()
 
 
-def db_record_admin_audit_locked(conn: sqlite3.Connection, actor_id: int, action: str, target_type: str = "", target_id: Any = "", details: dict[str, Any] | None = None) -> None:
+def db_record_admin_audit_locked(
+    conn: sqlite3.Connection,
+    actor_id: int,
+    action: str,
+    target_type: str = "",
+    target_id: Any = "",
+    details: dict[str, Any] | None = None,
+) -> None:
     conn.execute(
         "INSERT INTO admin_audit_log(actor_id,action,target_type,target_id,details_json,created_at) VALUES (?,?,?,?,?,?)",
-        (int(actor_id), str(action)[:100], str(target_type)[:100], str(target_id)[:100], json.dumps(details or {}, ensure_ascii=False)[:4000], datetime.datetime.now(datetime.timezone.utc).isoformat()),
+        (
+            int(actor_id),
+            str(action)[:100],
+            str(target_type)[:100],
+            str(target_id)[:100],
+            json.dumps(details or {}, ensure_ascii=False)[:4000],
+            datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        ),
     )
 
 
-def db_record_admin_audit(actor_id: int, action: str, target_type: str = "", target_id: Any = "", details: dict[str, Any] | None = None) -> None:
+def db_record_admin_audit(
+    actor_id: int,
+    action: str,
+    target_type: str = "",
+    target_id: Any = "",
+    details: dict[str, Any] | None = None,
+) -> None:
     with db_lock:
         conn = get_db()
         db_record_admin_audit_locked(conn, actor_id, action, target_type, target_id, details)
@@ -1251,9 +1361,21 @@ def db_insert_payment_if_new(
             payment_id = cursor.lastrowid
             tx_cursor = conn.execute(
                 "INSERT INTO payment_transactions(normalized_txid,raw_txid,pay_method,source_type,source_id,user_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                (normalized, code, pay_method, "payment", int(payment_id), int(user_id), "pending", now, now),
+                (
+                    normalized,
+                    code,
+                    pay_method,
+                    "payment",
+                    int(payment_id),
+                    int(user_id),
+                    "pending",
+                    now,
+                    now,
+                ),
             )
-            conn.execute("UPDATE payments SET transaction_id=? WHERE id=?", (tx_cursor.lastrowid, payment_id))
+            conn.execute(
+                "UPDATE payments SET transaction_id=? WHERE id=?", (tx_cursor.lastrowid, payment_id)
+            )
             conn.commit()
             return int(payment_id), False
         except sqlite3.IntegrityError:
@@ -1279,10 +1401,14 @@ def db_payment_code_exists(pay_code: str) -> bool:
 
 def db_get_payment_status(payment_id: int, user_id: int) -> str | None:
     with db_lock:
-        row = get_db().execute(
-            "SELECT status FROM payments WHERE id=? AND user_id=?",
-            (int(payment_id), int(user_id)),
-        ).fetchone()
+        row = (
+            get_db()
+            .execute(
+                "SELECT status FROM payments WHERE id=? AND user_id=?",
+                (int(payment_id), int(user_id)),
+            )
+            .fetchone()
+        )
         return str(row["status"]) if row else None
 
 
@@ -1298,7 +1424,11 @@ def db_decide_payment(
     if acceptance_type not in {"full", "temporary", "partial"}:
         raise ValueError("Unsupported payment acceptance type")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    status = "approved" if approved and acceptance_type != "partial" else ("partial" if approved else "rejected")
+    status = (
+        "approved"
+        if approved and acceptance_type != "partial"
+        else ("partial" if approved else "rejected")
+    )
     with db_lock:
         conn = get_db()
         try:
@@ -1309,7 +1439,9 @@ def db_decide_payment(
                 (
                     status,
                     now,
-                    (reject_reason or "")[:1000] if not approved else ("قيد إكمال الدفع" if acceptance_type == "partial" else ""),
+                    (reject_reason or "")[:1000]
+                    if not approved
+                    else ("قيد إكمال الدفع" if acceptance_type == "partial" else ""),
                     actor_id,
                     now,
                     payment_id,
@@ -1323,10 +1455,20 @@ def db_decide_payment(
                     (status, now, int(payment_id)),
                 )
                 if actor_id is not None:
-                    db_record_admin_audit_locked(conn, int(actor_id), "payment_decision", "payment", payment_id, {"approved": bool(approved)})
+                    db_record_admin_audit_locked(
+                        conn,
+                        int(actor_id),
+                        "payment_decision",
+                        "payment",
+                        payment_id,
+                        {"approved": bool(approved)},
+                    )
             if changed and approved:
                 if acceptance_type == "partial":
-                    conn.execute("UPDATE users SET sub_status='pending',sub_type='VIP' WHERE user_id=?", (user_id,))
+                    conn.execute(
+                        "UPDATE users SET sub_status='pending',sub_type='VIP' WHERE user_id=?",
+                        (user_id,),
+                    )
                     conn.execute(
                         "UPDATE subscriptions SET status='pending',is_permanent=0,expires_at=NULL,admin_note='سيتم تفعيل الاشتراك بعد إكمال الدفع، لمزيد من التفاصيل تواصل مع الادارة.',updated_by=?,updated_at=? WHERE user_id=?",
                         (actor_id, now, int(user_id)),
@@ -1344,7 +1486,10 @@ def db_decide_payment(
                     if acceptance_type == "temporary":
                         expires_at = (_subscription_now() + datetime.timedelta(days=30)).isoformat()
                         is_permanent = 0
-                    conn.execute("UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (user_id,))
+                    conn.execute(
+                        "UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?",
+                        (user_id,),
+                    )
                     conn.execute(
                         "UPDATE subscriptions SET status='active',is_permanent=?,expires_at=?,admin_note='',updated_by=?,updated_at=? WHERE user_id=?",
                         (is_permanent, expires_at, actor_id, now, int(user_id)),
@@ -1357,7 +1502,14 @@ def db_decide_payment(
                         (int(user_id), is_permanent, expires_at, now, now, int(user_id)),
                     )
                 if actor_id is not None:
-                    db_record_admin_audit_locked(conn, int(actor_id), "payment_acceptance_type", "payment", payment_id, {"type": acceptance_type})
+                    db_record_admin_audit_locked(
+                        conn,
+                        int(actor_id),
+                        "payment_acceptance_type",
+                        "payment",
+                        payment_id,
+                        {"type": acceptance_type},
+                    )
             if changed:
                 link = conn.execute(
                     "SELECT gateway, link_seq FROM payment_link_history WHERE payment_id=?",
@@ -1414,7 +1566,9 @@ def db_get_payment_gateway_settings(gateway: str) -> dict[str, Any]:
         return dict(row)
 
 
-def db_set_payment_gateway_code(gateway: str, payment_code: str, actor_id: int | None = None) -> None:
+def db_set_payment_gateway_code(
+    gateway: str, payment_code: str, actor_id: int | None = None
+) -> None:
     _assert_owner(actor_id)
     if gateway not in {"sham", "syriatel"}:
         raise ValueError("Cash payment code is only supported for cash gateways")
@@ -1435,7 +1589,9 @@ def db_set_payment_gateway_code(gateway: str, payment_code: str, actor_id: int |
         conn.commit()
 
 
-def db_set_payment_gateway_duration(gateway: str, duration_minutes: int, actor_id: int | None = None) -> None:
+def db_set_payment_gateway_duration(
+    gateway: str, duration_minutes: int, actor_id: int | None = None
+) -> None:
     _assert_owner(actor_id)
     if gateway not in PAYMENT_GATEWAYS:
         raise ValueError("Unknown payment gateway")
@@ -3390,6 +3546,7 @@ def _assert_owner(actor_id: int | None) -> None:
     if actor_id is None:
         return  # compatibility for legacy internal/test callers
     from config import OWNER_ID
+
     if int(actor_id) != int(OWNER_ID):
         raise PermissionError("Only OWNER_ID may change payment destinations")
 
@@ -3643,7 +3800,9 @@ def db_submit_offer_payment_txid(payment_id: int, user_id: int, txid: str) -> tu
                 )
                 conn.commit()
                 return False, "expired"
-            if conn.execute("SELECT 1 FROM payment_transactions WHERE normalized_txid=? LIMIT 1", (normalized,)).fetchone():
+            if conn.execute(
+                "SELECT 1 FROM payment_transactions WHERE normalized_txid=? LIMIT 1", (normalized,)
+            ).fetchone():
                 conn.rollback()
                 return False, "duplicate"
             conn.execute(
@@ -3652,9 +3811,22 @@ def db_submit_offer_payment_txid(payment_id: int, user_id: int, txid: str) -> tu
             )
             tx_cursor = conn.execute(
                 "INSERT INTO payment_transactions(normalized_txid,raw_txid,pay_method,source_type,source_id,user_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                (normalized, code, payment["gateway"] or "", "offer_payment", int(payment_id), int(user_id), "pending", now.isoformat(), now.isoformat()),
+                (
+                    normalized,
+                    code,
+                    payment["gateway"] or "",
+                    "offer_payment",
+                    int(payment_id),
+                    int(user_id),
+                    "pending",
+                    now.isoformat(),
+                    now.isoformat(),
+                ),
             )
-            conn.execute("UPDATE offer_payments SET transaction_id=? WHERE id=?", (tx_cursor.lastrowid, int(payment_id)))
+            conn.execute(
+                "UPDATE offer_payments SET transaction_id=? WHERE id=?",
+                (tx_cursor.lastrowid, int(payment_id)),
+            )
             conn.execute(
                 "UPDATE offer_claims SET status='pending' WHERE id=?", (int(payment["claim_id"]),)
             )
@@ -3764,7 +3936,9 @@ def db_submit_offer_visa_paid(payment_id: int, user_id: int) -> tuple[bool, str]
             raise
 
 
-def db_decide_offer_payment(payment_id: int, approved: bool, reject_reason: str = "", actor_id: int | None = None) -> bool:
+def db_decide_offer_payment(
+    payment_id: int, approved: bool, reject_reason: str = "", actor_id: int | None = None
+) -> bool:
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     status = "approved" if approved else "rejected"
     with db_lock:
@@ -3781,14 +3955,28 @@ def db_decide_offer_payment(payment_id: int, approved: bool, reject_reason: str 
             conn.execute(
                 """UPDATE offer_payments SET status=?,reject_reason=?,updated_at=?,decided_by=?,decided_at=?
                    WHERE id=? AND status='pending'""",
-                (status, "" if approved else (reject_reason or "")[:1000], now, actor_id, now, int(payment_id)),
+                (
+                    status,
+                    "" if approved else (reject_reason or "")[:1000],
+                    now,
+                    actor_id,
+                    now,
+                    int(payment_id),
+                ),
             )
             conn.execute(
                 "UPDATE payment_transactions SET status=?,updated_at=? WHERE source_type='offer_payment' AND source_id=?",
                 (status, now, int(payment_id)),
             )
             if actor_id is not None:
-                db_record_admin_audit_locked(conn, int(actor_id), "offer_payment_decision", "offer_payment", payment_id, {"approved": bool(approved)})
+                db_record_admin_audit_locked(
+                    conn,
+                    int(actor_id),
+                    "offer_payment_decision",
+                    "offer_payment",
+                    payment_id,
+                    {"approved": bool(approved)},
+                )
             conn.execute(
                 "UPDATE offer_claims SET status=? WHERE id=?", (status, int(payment["claim_id"]))
             )
@@ -3956,7 +4144,9 @@ def _expire_offer_records_locked(conn: sqlite3.Connection, offer_id: int | None 
         )
     conn.commit()
 
+
 # --- Subscription administration and user-facing status -----------------
+
 
 def _subscription_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
@@ -3970,8 +4160,16 @@ def _subscription_row_locked(conn: sqlite3.Connection, user_id: int) -> sqlite3.
         "ORDER BY s.id DESC LIMIT 1",
         (int(user_id),),
     ).fetchone()
-    if row and row["status"] == "active" and not row["is_permanent"] and row["expires_at"] and row["expires_at"] <= now:
-        conn.execute("UPDATE subscriptions SET status='expired',updated_at=? WHERE id=?", (now, row["id"]))
+    if (
+        row
+        and row["status"] == "active"
+        and not row["is_permanent"]
+        and row["expires_at"]
+        and row["expires_at"] <= now
+    ):
+        conn.execute(
+            "UPDATE subscriptions SET status='expired',updated_at=? WHERE id=?", (now, row["id"])
+        )
         conn.execute("UPDATE users SET sub_status='expired' WHERE user_id=?", (int(user_id),))
         row = conn.execute(
             "SELECT s.*,u.username,u.first_name,u.last_name FROM subscriptions s LEFT JOIN users u ON u.user_id=s.user_id WHERE s.id=?",
@@ -3984,25 +4182,49 @@ def db_get_subscription_status(user_id: int) -> dict[str, Any]:
     with db_lock:
         conn = get_db()
         row = _subscription_row_locked(conn, int(user_id))
-        balance = conn.execute("SELECT * FROM subscription_payment_status WHERE user_id=?", (int(user_id),)).fetchone()
-        user = conn.execute("SELECT sub_status,sub_type FROM users WHERE user_id=?", (int(user_id),)).fetchone()
-        result = dict(row) if row else {"user_id": int(user_id), "status": "none", "plan": "VIP", "is_permanent": 0}
+        balance = conn.execute(
+            "SELECT * FROM subscription_payment_status WHERE user_id=?", (int(user_id),)
+        ).fetchone()
+        user = conn.execute(
+            "SELECT sub_status,sub_type FROM users WHERE user_id=?", (int(user_id),)
+        ).fetchone()
+        result = (
+            dict(row)
+            if row
+            else {"user_id": int(user_id), "status": "none", "plan": "VIP", "is_permanent": 0}
+        )
         if not row and user and str(user["sub_status"]).lower() in {"active", "pending"}:
             user_state = str(user["sub_status"]).lower()
-            result.update({"user_id": int(user_id), "plan": user["sub_type"] or "VIP", "status": user_state, "is_permanent": 1 if user_state == "active" else 0, "source": "legacy"})
+            result.update(
+                {
+                    "user_id": int(user_id),
+                    "plan": user["sub_type"] or "VIP",
+                    "status": user_state,
+                    "is_permanent": 1 if user_state == "active" else 0,
+                    "source": "legacy",
+                }
+            )
         result["payment_status"] = dict(balance) if balance else None
         conn.commit()
         return result
 
-def db_list_subscriptions(status: str = "active", query: str = "", limit: int = 10, offset: int = 0) -> list[sqlite3.Row]:
+
+def db_list_subscriptions(
+    status: str = "active", query: str = "", limit: int = 10, offset: int = 0
+) -> list[sqlite3.Row]:
     allowed = {"active", "expired", "revoked", "cancelled", "all"}
     if status not in allowed:
         raise ValueError("Unsupported subscription status")
     now = _subscription_now().isoformat()
     with db_lock:
         conn = get_db()
-        conn.execute("UPDATE subscriptions SET status='expired',updated_at=? WHERE status='active' AND is_permanent=0 AND expires_at<=?", (now, now))
-        conn.execute("UPDATE users SET sub_status='expired' WHERE user_id IN (SELECT user_id FROM subscriptions WHERE status='expired') AND lower(sub_status)='active'")
+        conn.execute(
+            "UPDATE subscriptions SET status='expired',updated_at=? WHERE status='active' AND is_permanent=0 AND expires_at<=?",
+            (now, now),
+        )
+        conn.execute(
+            "UPDATE users SET sub_status='expired' WHERE user_id IN (SELECT user_id FROM subscriptions WHERE status='expired') AND lower(sub_status)='active'"
+        )
         conn.commit()
         term = f"%{str(query or '').strip()[:100]}%"
         return conn.execute(
@@ -4010,7 +4232,17 @@ def db_list_subscriptions(status: str = "active", query: str = "", limit: int = 
             "FROM subscriptions s LEFT JOIN users u ON u.user_id=s.user_id LEFT JOIN subscription_payment_status ps ON ps.user_id=s.user_id "
             "WHERE (?='all' OR s.status=?) AND (?='' OR CAST(s.user_id AS TEXT) LIKE ? OR COALESCE(u.username,'') LIKE ? OR COALESCE(u.first_name,'') LIKE ? OR COALESCE(u.last_name,'') LIKE ?) "
             "ORDER BY CASE WHEN s.status='active' THEN 0 ELSE 1 END,s.expires_at IS NULL,s.expires_at,s.id DESC LIMIT ? OFFSET?",
-            (status, status, str(query or '').strip(), term, term, term, term, max(1, min(int(limit), 50)), max(0, int(offset))),
+            (
+                status,
+                status,
+                str(query or "").strip(),
+                term,
+                term,
+                term,
+                term,
+                max(1, min(int(limit), 50)),
+                max(0, int(offset)),
+            ),
         ).fetchall()
 
 
@@ -4023,16 +4255,17 @@ def db_count_subscriptions(status: str = "active", query: str = "") -> int:
     with db_lock:
         now = _subscription_now().isoformat()
         conn = get_db()
-        conn.execute("UPDATE subscriptions SET status='expired',updated_at=? WHERE status='active' AND is_permanent=0 AND expires_at<=?", (now, now))
+        conn.execute(
+            "UPDATE subscriptions SET status='expired',updated_at=? WHERE status='active' AND is_permanent=0 AND expires_at<=?",
+            (now, now),
+        )
         conn.commit()
         return int(
-            conn
-            .execute(
+            conn.execute(
                 "SELECT COUNT(*) FROM subscriptions s LEFT JOIN users u ON u.user_id=s.user_id "
                 "WHERE (?='all' OR s.status=?) AND (?='' OR CAST(s.user_id AS TEXT) LIKE ? OR COALESCE(u.username,'') LIKE ? OR COALESCE(u.first_name,'') LIKE ? OR COALESCE(u.last_name,'') LIKE ?)",
                 (status, status, term, pattern, pattern, pattern, pattern),
-            )
-            .fetchone()[0]
+            ).fetchone()[0]
         )
 
 
@@ -4040,7 +4273,9 @@ def db_get_subscription_detail(user_id: int) -> dict[str, Any]:
     with db_lock:
         conn = get_db()
         row = _subscription_row_locked(conn, int(user_id))
-        balance = conn.execute("SELECT * FROM subscription_payment_status WHERE user_id=?", (int(user_id),)).fetchone()
+        balance = conn.execute(
+            "SELECT * FROM subscription_payment_status WHERE user_id=?", (int(user_id),)
+        ).fetchone()
         user = conn.execute("SELECT * FROM users WHERE user_id=?", (int(user_id),)).fetchone()
         result = dict(row) if row else {}
         if user:
@@ -4053,7 +4288,9 @@ def db_get_subscription_detail(user_id: int) -> dict[str, Any]:
         return result
 
 
-def db_extend_subscription(user_id: int, actor_id: int, days: int, note: str = "") -> dict[str, Any]:
+def db_extend_subscription(
+    user_id: int, actor_id: int, days: int, note: str = ""
+) -> dict[str, Any]:
     if not 1 <= int(days) <= 3650:
         raise ValueError("Subscription extension must be between 1 and 3650 days")
     now = _subscription_now()
@@ -4072,11 +4309,45 @@ def db_extend_subscription(user_id: int, actor_id: int, days: int, note: str = "
         expires = start + datetime.timedelta(days=int(days))
         timestamp = now.isoformat()
         if row:
-            conn.execute("UPDATE subscriptions SET status='active',starts_at=COALESCE(starts_at,?),expires_at=?,updated_by=?,updated_at=?,admin_note=? WHERE id=?", (now.isoformat(), expires.isoformat(), int(actor_id), timestamp, note[:1000], int(row["id"])))
+            conn.execute(
+                "UPDATE subscriptions SET status='active',starts_at=COALESCE(starts_at,?),expires_at=?,updated_by=?,updated_at=?,admin_note=? WHERE id=?",
+                (
+                    now.isoformat(),
+                    expires.isoformat(),
+                    int(actor_id),
+                    timestamp,
+                    note[:1000],
+                    int(row["id"]),
+                ),
+            )
         else:
-            conn.execute("INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at,source,created_by,updated_by,admin_note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (int(user_id), "VIP", "active", now.isoformat(), expires.isoformat(), "admin", int(actor_id), int(actor_id), note[:1000], timestamp, timestamp))
-        conn.execute("UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (int(user_id),))
-        db_record_admin_audit_locked(conn, int(actor_id), "subscription_extended", "user", user_id, {"days": int(days), "expires_at": expires.isoformat()})
+            conn.execute(
+                "INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at,source,created_by,updated_by,admin_note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    int(user_id),
+                    "VIP",
+                    "active",
+                    now.isoformat(),
+                    expires.isoformat(),
+                    "admin",
+                    int(actor_id),
+                    int(actor_id),
+                    note[:1000],
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        conn.execute(
+            "UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (int(user_id),)
+        )
+        db_record_admin_audit_locked(
+            conn,
+            int(actor_id),
+            "subscription_extended",
+            "user",
+            user_id,
+            {"days": int(days), "expires_at": expires.isoformat()},
+        )
         conn.commit()
         return db_get_subscription_detail(int(user_id))
 
@@ -4088,11 +4359,32 @@ def db_set_subscription_permanent(user_id: int, actor_id: int, note: str = "") -
         conn.execute("BEGIN IMMEDIATE")
         row = _subscription_row_locked(conn, int(user_id))
         if row:
-            conn.execute("UPDATE subscriptions SET status='active',is_permanent=1,expires_at=NULL,updated_by=?,updated_at=?,admin_note=? WHERE id=?", (int(actor_id), now, note[:1000], int(row["id"])))
+            conn.execute(
+                "UPDATE subscriptions SET status='active',is_permanent=1,expires_at=NULL,updated_by=?,updated_at=?,admin_note=? WHERE id=?",
+                (int(actor_id), now, note[:1000], int(row["id"])),
+            )
         else:
-            conn.execute("INSERT INTO subscriptions(user_id,plan,status,is_permanent,source,created_by,updated_by,admin_note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)", (int(user_id), "VIP", "active", 1, "admin", int(actor_id), int(actor_id), note[:1000], now, now))
-        conn.execute("UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (int(user_id),))
-        db_record_admin_audit_locked(conn, int(actor_id), "subscription_made_permanent", "user", user_id)
+            conn.execute(
+                "INSERT INTO subscriptions(user_id,plan,status,is_permanent,source,created_by,updated_by,admin_note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    int(user_id),
+                    "VIP",
+                    "active",
+                    1,
+                    "admin",
+                    int(actor_id),
+                    int(actor_id),
+                    note[:1000],
+                    now,
+                    now,
+                ),
+            )
+        conn.execute(
+            "UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (int(user_id),)
+        )
+        db_record_admin_audit_locked(
+            conn, int(actor_id), "subscription_made_permanent", "user", user_id
+        )
         conn.commit()
         return db_get_subscription_detail(int(user_id))
 
@@ -4103,15 +4395,42 @@ def db_revoke_subscription(user_id: int, actor_id: int, reason: str = "") -> boo
         conn = get_db()
         conn.execute("BEGIN IMMEDIATE")
         row = _subscription_row_locked(conn, int(user_id))
-        if not row and not conn.execute("SELECT 1 FROM users WHERE user_id=? AND lower(sub_status)='active'", (int(user_id),)).fetchone():
+        if (
+            not row
+            and not conn.execute(
+                "SELECT 1 FROM users WHERE user_id=? AND lower(sub_status)='active'",
+                (int(user_id),),
+            ).fetchone()
+        ):
             conn.rollback()
             return False
         if row:
-            conn.execute("UPDATE subscriptions SET status='revoked',is_permanent=0,cancelled_by=?,cancelled_at=?,cancel_reason=?,updated_by=?,updated_at=? WHERE id=?", (int(actor_id), now, reason[:1000], int(actor_id), now, int(row["id"])))
+            conn.execute(
+                "UPDATE subscriptions SET status='revoked',is_permanent=0,cancelled_by=?,cancelled_at=?,cancel_reason=?,updated_by=?,updated_at=? WHERE id=?",
+                (int(actor_id), now, reason[:1000], int(actor_id), now, int(row["id"])),
+            )
         else:
-            conn.execute("INSERT INTO subscriptions(user_id,plan,status,source,cancelled_by,cancelled_at,cancel_reason,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)", (int(user_id), "VIP", "revoked", "legacy", int(actor_id), now, reason[:1000], int(actor_id), now, now))
-        conn.execute("UPDATE users SET sub_status='revoked',sub_type='VIP' WHERE user_id=?", (int(user_id),))
-        db_record_admin_audit_locked(conn, int(actor_id), "subscription_revoked", "user", user_id, {"reason": reason[:1000]})
+            conn.execute(
+                "INSERT INTO subscriptions(user_id,plan,status,source,cancelled_by,cancelled_at,cancel_reason,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    int(user_id),
+                    "VIP",
+                    "revoked",
+                    "legacy",
+                    int(actor_id),
+                    now,
+                    reason[:1000],
+                    int(actor_id),
+                    now,
+                    now,
+                ),
+            )
+        conn.execute(
+            "UPDATE users SET sub_status='revoked',sub_type='VIP' WHERE user_id=?", (int(user_id),)
+        )
+        db_record_admin_audit_locked(
+            conn, int(actor_id), "subscription_revoked", "user", user_id, {"reason": reason[:1000]}
+        )
         conn.commit()
         return True
 
@@ -4126,21 +4445,483 @@ def db_set_subscription_note(user_id: int, actor_id: int, note: str) -> None:
         row = _subscription_row_locked(conn, int(user_id))
         now = _subscription_now().isoformat()
         if row:
-            conn.execute("UPDATE subscriptions SET admin_note=?,updated_by=?,updated_at=? WHERE id=?", (note[:1000], int(actor_id), now, int(row["id"])))
+            conn.execute(
+                "UPDATE subscriptions SET admin_note=?,updated_by=?,updated_at=? WHERE id=?",
+                (note[:1000], int(actor_id), now, int(row["id"])),
+            )
         else:
-            conn.execute("INSERT INTO subscriptions(user_id,plan,status,source,admin_note,created_by,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)", (int(user_id), "VIP", "none", "admin", note[:1000], int(actor_id), int(actor_id), now, now))
+            conn.execute(
+                "INSERT INTO subscriptions(user_id,plan,status,source,admin_note,created_by,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    int(user_id),
+                    "VIP",
+                    "none",
+                    "admin",
+                    note[:1000],
+                    int(actor_id),
+                    int(actor_id),
+                    now,
+                    now,
+                ),
+            )
         db_record_admin_audit_locked(conn, int(actor_id), "admin_note_updated", "user", user_id)
         conn.commit()
 
 
-def db_set_subscription_payment_status(user_id: int, actor_id: int, paid_amount: str, remaining_amount: str, currency: str = "USD", note: str = "") -> None:
-    if len(paid_amount.strip()) > 40 or len(remaining_amount.strip()) > 40 or len(note) > 1000 or len(currency.strip()) > 12:
+def db_set_subscription_payment_status(
+    user_id: int,
+    actor_id: int,
+    paid_amount: str,
+    remaining_amount: str,
+    currency: str = "USD",
+    note: str = "",
+) -> None:
+    if (
+        len(paid_amount.strip()) > 40
+        or len(remaining_amount.strip()) > 40
+        or len(note) > 1000
+        or len(currency.strip()) > 12
+    ):
         raise ValueError("Payment status value is too long")
     now = _subscription_now().isoformat()
     remaining_value = remaining_amount.strip()
     enabled = int(bool(remaining_value and remaining_value not in {"0", "0.0", "0.00"}))
     with db_lock:
         conn = get_db()
-        conn.execute("INSERT INTO subscription_payment_status(user_id,paid_amount,remaining_amount,currency,note,enabled,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET paid_amount=excluded.paid_amount,remaining_amount=excluded.remaining_amount,currency=excluded.currency,note=excluded.note,enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=excluded.updated_at", (int(user_id), paid_amount.strip(), remaining_value, currency.strip() or "USD", note[:1000], enabled, int(actor_id), now))
-        db_record_admin_audit_locked(conn, int(actor_id), "subscription_payment_status_updated", "user", user_id, {"paid_amount": paid_amount.strip(), "remaining_amount": remaining_amount.strip(), "currency": currency.strip() or "USD"})
+        conn.execute(
+            "INSERT INTO subscription_payment_status(user_id,paid_amount,remaining_amount,currency,note,enabled,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET paid_amount=excluded.paid_amount,remaining_amount=excluded.remaining_amount,currency=excluded.currency,note=excluded.note,enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=excluded.updated_at",
+            (
+                int(user_id),
+                paid_amount.strip(),
+                remaining_value,
+                currency.strip() or "USD",
+                note[:1000],
+                enabled,
+                int(actor_id),
+                now,
+            ),
+        )
+        db_record_admin_audit_locked(
+            conn,
+            int(actor_id),
+            "subscription_payment_status_updated",
+            "user",
+            user_id,
+            {
+                "paid_amount": paid_amount.strip(),
+                "remaining_amount": remaining_amount.strip(),
+                "currency": currency.strip() or "USD",
+            },
+        )
         conn.commit()
+
+
+# Referral/free-subscription APIs. These deliberately derive points from referral rows,
+# not from users.points, so legacy counters cannot grant access accidentally.
+def _utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def db_get_referral_settings() -> dict[str, Any]:
+    with db_lock:
+        conn = get_db()
+        conn.execute(
+            "INSERT OR IGNORE INTO referral_settings(id,updated_at) VALUES(1,?)", (_utc_now(),)
+        )
+        row = conn.execute("SELECT * FROM referral_settings WHERE id=1").fetchone()
+        conn.commit()
+        return dict(row)
+
+
+def db_set_referral_settings(
+    *,
+    enabled: bool | None = None,
+    channel_id: int | None = None,
+    count_hours: int | None = None,
+    points_required: int | None = None,
+    free_duration_days: int | None = None,
+    actor_id: int | None = None,
+) -> dict[str, Any]:
+    current = db_get_referral_settings()
+    values = {
+        "enabled": int(current["enabled"] if enabled is None else bool(enabled)),
+        "channel_id": current["channel_id"] if channel_id is None else int(channel_id),
+        "count_hours": int(current["count_hours"] if count_hours is None else count_hours),
+        "points_required": int(
+            current["points_required"] if points_required is None else points_required
+        ),
+        "free_duration_days": int(
+            current["free_duration_days"] if free_duration_days is None else free_duration_days
+        ),
+    }
+    if (
+        not 1 <= values["count_hours"] <= 720
+        or not 1 <= values["points_required"] <= 100000
+        or not 1 <= values["free_duration_days"] <= 3650
+    ):
+        raise ValueError("إعدادات الإحالات خارج النطاق الآمن")
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "UPDATE referral_settings SET enabled=?,channel_id=?,count_hours=?,points_required=?,free_duration_days=?,updated_at=? WHERE id=1",
+            (*values.values(), _utc_now()),
+        )
+        if actor_id is not None:
+            db_record_admin_audit_locked(
+                conn, int(actor_id), "referral_settings_updated", "referral_settings", 1, values
+            )
+        conn.commit()
+    return db_get_referral_settings()
+
+
+def db_get_user_invite_link(referrer_user_id: int, channel_id: int) -> sqlite3.Row | None:
+    with db_lock:
+        return (
+            get_db()
+            .execute(
+                "SELECT * FROM referral_invite_links WHERE referrer_user_id=? AND channel_id=? AND status='active'",
+                (int(referrer_user_id), int(channel_id)),
+            )
+            .fetchone()
+        )
+
+
+def db_create_user_invite_link(
+    referrer_user_id: int, channel_id: int, invite_link: str
+) -> sqlite3.Row:
+    if not invite_link or len(invite_link) > 512:
+        raise ValueError("رابط الدعوة غير صالح")
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM referral_invite_links WHERE referrer_user_id=? AND channel_id=? AND status='active'",
+            (int(referrer_user_id), int(channel_id)),
+        ).fetchone()
+        if row:
+            conn.commit()
+            return row
+        conn.execute(
+            "INSERT INTO referral_invite_links(referrer_user_id,channel_id,invite_link,created_at) VALUES(?,?,?,?)",
+            (int(referrer_user_id), int(channel_id), invite_link, _utc_now()),
+        )
+        row = conn.execute(
+            "SELECT * FROM referral_invite_links WHERE id=last_insert_rowid()"
+        ).fetchone()
+        conn.commit()
+        return row
+
+
+def db_create_referral_join_request(
+    referrer_user_id: int, referred_user_id: int, channel_id: int, invite_link: str
+) -> tuple[bool, sqlite3.Row | None]:
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        link = conn.execute(
+            "SELECT 1 FROM referral_invite_links WHERE referrer_user_id=? AND channel_id=? AND invite_link=? AND status='active'",
+            (int(referrer_user_id), int(channel_id), invite_link),
+        ).fetchone()
+        if not link:
+            conn.rollback()
+            return False, None
+        old = conn.execute(
+            "SELECT * FROM referrals WHERE referred_user_id=? AND channel_id=?",
+            (int(referred_user_id), int(channel_id)),
+        ).fetchone()
+        if old:
+            conn.commit()
+            return False, old
+        conn.execute(
+            "INSERT INTO referrals(referrer_user_id,referred_user_id,channel_id,invite_link,requested_at) VALUES(?,?,?,?,?)",
+            (
+                int(referrer_user_id),
+                int(referred_user_id),
+                int(channel_id),
+                invite_link,
+                _utc_now(),
+            ),
+        )
+        row = conn.execute("SELECT * FROM referrals WHERE id=last_insert_rowid()").fetchone()
+        conn.commit()
+        return True, row
+
+
+def db_approve_referral(referral_id: int, actor_id: int, count_hours: int | None = None) -> bool:
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM referrals WHERE id=?", (int(referral_id),)).fetchone()
+        if not row or row["status"] != "join_requested":
+            conn.rollback()
+            return False
+        configured_hours = conn.execute(
+            "SELECT count_hours FROM referral_settings WHERE id=1"
+        ).fetchone()
+        hours = int(count_hours or (configured_hours[0] if configured_hours else 48))
+        now = datetime.datetime.now(datetime.timezone.utc)
+        expires = (now + datetime.timedelta(hours=hours)).isoformat()
+        conn.execute(
+            "UPDATE referrals SET status='approved_pending',approved_at=?,count_expires_at=? WHERE id=?",
+            (now.isoformat(), expires, int(referral_id)),
+        )
+        db_record_admin_audit_locked(
+            conn, int(actor_id), "referral_approved", "referral", referral_id
+        )
+        conn.commit()
+        return True
+
+
+def db_reject_referral(referral_id: int, actor_id: int, reason: str = "") -> bool:
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        changed = conn.execute(
+            "UPDATE referrals SET status='rejected',revoked_at=?,revoke_reason=? WHERE id=? AND status='join_requested'",
+            (_utc_now(), reason[:500], int(referral_id)),
+        ).rowcount
+        if changed:
+            db_record_admin_audit_locked(
+                conn,
+                int(actor_id),
+                "referral_rejected",
+                "referral",
+                referral_id,
+                {"reason": reason[:500]},
+            )
+        conn.commit()
+        return bool(changed)
+
+
+def db_promote_due_referral(referral_id: int, member_present: bool) -> bool:
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT status FROM referrals WHERE id=? AND status='approved_pending'",
+            (int(referral_id),),
+        ).fetchone()
+        if not row:
+            conn.rollback()
+            return False
+        status = "counted" if member_present else "revoked"
+        now = _utc_now()
+        conn.execute(
+            "UPDATE referrals SET status=?,counted_at=CASE WHEN ?='counted' THEN ? ELSE counted_at END,revoked_at=CASE WHEN ?='revoked' THEN ? ELSE revoked_at END,revoke_reason=CASE WHEN ?='revoked' THEN 'لم يكتمل الانضمام' ELSE revoke_reason END WHERE id=?",
+            (status, status, now, status, now, status, int(referral_id)),
+        )
+        conn.commit()
+        return True
+
+
+def db_revoke_referral_if_member_left(referral_id: int) -> bool:
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        changed = conn.execute(
+            "UPDATE referrals SET status='revoked',revoked_at=?,revoke_reason='غادر القناة' WHERE id=? AND status='counted'",
+            (_utc_now(), int(referral_id)),
+        ).rowcount
+        conn.commit()
+        return bool(changed)
+
+
+def db_list_due_referrals(now: str | None = None, limit: int = 200) -> list[sqlite3.Row]:
+    now = now or _utc_now()
+    with db_lock:
+        return (
+            get_db()
+            .execute(
+                "SELECT * FROM referrals WHERE status='approved_pending' AND count_expires_at<=? ORDER BY id LIMIT ?",
+                (now, max(1, min(int(limit), 1000))),
+            )
+            .fetchall()
+        )
+
+
+def db_list_active_counted_referrals(limit: int = 500) -> list[sqlite3.Row]:
+    with db_lock:
+        return (
+            get_db()
+            .execute(
+                "SELECT * FROM referrals WHERE status='counted' ORDER BY id LIMIT ?",
+                (max(1, min(int(limit), 2000)),),
+            )
+            .fetchall()
+        )
+
+
+def db_referral_stats(user_id: int) -> dict[str, int]:
+    with db_lock:
+        conn = get_db()
+        counted = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM referrals WHERE referrer_user_id=? AND status='counted'",
+                (int(user_id),),
+            ).fetchone()[0]
+        )
+        pending = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM referrals WHERE referrer_user_id=? AND status IN ('join_requested','approved_pending')",
+                (int(user_id),),
+            ).fetchone()[0]
+        )
+        revoked = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM referrals WHERE referrer_user_id=? AND status='revoked'",
+                (int(user_id),),
+            ).fetchone()[0]
+        )
+        used = int(
+            conn.execute(
+                "SELECT COALESCE(SUM(points_reserved),0) FROM free_subscription_requests WHERE user_id=? AND status='approved'",
+                (int(user_id),),
+            ).fetchone()[0]
+        )
+        return {
+            "counted": counted,
+            "pending": pending,
+            "revoked": revoked,
+            "used": used,
+            "available": max(0, counted - used),
+        }
+
+
+def db_create_free_subscription_request(user_id: int) -> tuple[bool, sqlite3.Row | None, str]:
+    settings = db_get_referral_settings()
+    if not settings.get("enabled") or not settings.get("channel_id"):
+        return False, None, "نظام الاشتراك المجاني غير متاح حاليًا"
+    required = int(settings["points_required"])
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute(
+            "SELECT 1 FROM free_subscription_requests WHERE user_id=? AND status='pending'",
+            (int(user_id),),
+        ).fetchone():
+            conn.rollback()
+            return False, None, "لديك طلب معلق بالفعل"
+        counted = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM referrals WHERE referrer_user_id=? AND status='counted'",
+                (int(user_id),),
+            ).fetchone()[0]
+        )
+        used = int(
+            conn.execute(
+                "SELECT COALESCE(SUM(points_reserved),0) FROM free_subscription_requests WHERE user_id=? AND status='approved'",
+                (int(user_id),),
+            ).fetchone()[0]
+        )
+        if counted - used < required:
+            conn.rollback()
+            return False, None, "النقاط المحتسبة غير كافية"
+        conn.execute(
+            "INSERT INTO free_subscription_requests(user_id,points_reserved,duration_days,created_at) VALUES(?,?,?,?)",
+            (int(user_id), required, int(settings["free_duration_days"]), _utc_now()),
+        )
+        row = conn.execute(
+            "SELECT * FROM free_subscription_requests WHERE id=last_insert_rowid()"
+        ).fetchone()
+        conn.commit()
+        return True, row, ""
+
+
+def db_decide_free_subscription_request(
+    request_id: int, actor_id: int, approved: bool, reason: str = ""
+) -> bool:
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM free_subscription_requests WHERE id=? AND status='pending'",
+            (int(request_id),),
+        ).fetchone()
+        if not row:
+            conn.rollback()
+            return False
+        if approved:
+            counted = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM referrals WHERE referrer_user_id=? AND status='counted'",
+                    (row["user_id"],),
+                ).fetchone()[0]
+            )
+            used = int(
+                conn.execute(
+                    "SELECT COALESCE(SUM(points_reserved),0) FROM free_subscription_requests WHERE user_id=? AND status='approved'",
+                    (row["user_id"],),
+                ).fetchone()[0]
+            )
+            if counted - used < int(row["points_reserved"]):
+                conn.rollback()
+                return False
+        conn.execute(
+            "UPDATE free_subscription_requests SET status=?,actor=?,decided_at=?,reject_reason=? WHERE id=? AND status='pending'",
+            (
+                "approved" if approved else "rejected",
+                int(actor_id),
+                _utc_now(),
+                reason[:500],
+                int(request_id),
+            ),
+        )
+        db_record_admin_audit_locked(
+            conn,
+            int(actor_id),
+            "free_subscription_approved" if approved else "free_subscription_rejected",
+            "free_subscription_request",
+            request_id,
+        )
+        conn.commit()
+        return True
+
+
+def db_revert_free_subscription_request(request_id: int, actor_id: int, reason: str) -> bool:
+    """Return an approved claim to pending when granting the subscription fails."""
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        changed = conn.execute(
+            """UPDATE free_subscription_requests
+               SET status='pending',actor=NULL,decided_at=NULL,reject_reason=?
+               WHERE id=? AND status='approved' AND actor=?""",
+            (str(reason or "")[:500], int(request_id), int(actor_id)),
+        ).rowcount
+        if changed:
+            db_record_admin_audit_locked(
+                conn,
+                int(actor_id),
+                "free_subscription_grant_failed_reverted",
+                "free_subscription_request",
+                request_id,
+                {"reason": str(reason or "")[:500]},
+            )
+        conn.commit()
+        return bool(changed)
+
+
+def db_list_free_subscription_requests(
+    status: str = "pending", limit: int = 100
+) -> list[sqlite3.Row]:
+    with db_lock:
+        return (
+            get_db()
+            .execute(
+                "SELECT * FROM free_subscription_requests WHERE status=? ORDER BY id LIMIT ?",
+                (status, max(1, min(int(limit), 500))),
+            )
+            .fetchall()
+        )
+
+
+def db_list_referrals(status: str = "join_requested", limit: int = 100) -> list[sqlite3.Row]:
+    allowed = {"join_requested", "approved_pending", "counted", "revoked", "rejected"}
+    if status not in allowed:
+        raise ValueError("Unsupported referral status")
+    with db_lock:
+        return get_db().execute(
+            "SELECT * FROM referrals WHERE status=? ORDER BY id LIMIT ?",
+            (status, max(1, min(int(limit), 500))),
+        ).fetchall()
