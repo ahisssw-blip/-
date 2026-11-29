@@ -305,41 +305,47 @@ def build_channels_keyboard(include_back: bool = False) -> InlineKeyboardMarkup:
         if row:
             kbd.append(row)
 
-# حالة الاشتراك - أزرق
-        kbd.append(
-            [
-                InlineKeyboardButton(
-                    "📋 حـالـة اشـتـراكـي 📋",
-                    callback_data="subscription_status",
-                    style="primary",
-                )
-            ]
-        )
-        
-        # الاشتراك بالقنوات الخاصة المدفوعة - أخضر
-        kbd.append(
-            [
-                InlineKeyboardButton(
-                    "🟢 الإشـتـراك الـكـامـل بـالـقـنـوات الـخـاصـة 🟢",
-                    callback_data="private_sub",
-                    style="success",
-                )
-            ]
-        )
-        
-        # التواصل معنا - أزرق أو النمط الافتراضي
-        kbd.append(
-            [
-                InlineKeyboardButton(
-                    "💬 تـواصـل مـعـنـا 💬",
-                    callback_data="support",
-                    style="primary",
-                )
-            ]
-        )
+    # حالة الاشتراك - أزرق
+    kbd.append(
+        [
+            InlineKeyboardButton(
+                "📋 حـالـة اشـتـراكـي 📋",
+                callback_data="subscription_status",
+                style="primary",
+            )
+        ]
+    )
+
+    # الاشتراك بالقنوات الخاصة المدفوعة - أخضر
+    kbd.append(
+        [
+            InlineKeyboardButton(
+                "🟢 الإشـتـراك الـكـامـل بـالـقـنـوات الـخـاصـة 🟢",
+                callback_data="private_sub",
+                style="success",
+            )
+        ]
+    )
+
+    # التواصل معنا - أزرق
+    kbd.append(
+        [
+            InlineKeyboardButton(
+                "💬 تـواصـل مـعـنـا 💬",
+                callback_data="support",
+                style="primary",
+            )
+        ]
+    )
+
     if include_back:
         kbd.append(
-            [InlineKeyboardButton(BTNS.get("btn_back", "🔙 رجوع"), callback_data="main_menu")]
+            [
+                InlineKeyboardButton(
+                    BTNS.get("btn_back", "🔙 رجوع"),
+                    callback_data="main_menu",
+                )
+            ]
         )
 
     return InlineKeyboardMarkup(kbd)
