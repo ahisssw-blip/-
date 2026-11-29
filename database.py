@@ -3958,32 +3958,6 @@ def db_get_subscription_status(user_id: int) -> dict[str, Any]:
         result["payment_status"] = dict(balance) if balance else None
         conn.commit()
         return result
-        
-def _sync_legacy_active_subscriptions_locked(conn: sqlite3.Connection) -> None:
-    """Backfill active VIP users missing from the subscriptions table."""
-    now = _subscription_now().isoformat()
-    conn.execute(
-        """
-        INSERT INTO subscriptions
-            (user_id, plan, status, is_permanent, source, created_at, updated_at)
-        SELECT
-            u.user_id,
-            COALESCE(NULLIF(u.sub_type, ''), 'VIP'),
-            'active',
-            1,
-            'legacy',
-            ?,
-            ?
-        FROM users AS u
-        WHERE lower(COALESCE(u.sub_status, '')) = 'active'
-          AND upper(COALESCE(u.sub_type, '')) = 'VIP'
-          AND NOT EXISTS (
-              SELECT 1 FROM subscriptions AS s WHERE s.user_id = u.user_id
-          )
-        """,
-        (now, now),
-    )
-    conn.commit()
 
 def db_list_subscriptions(status: str = "active", query: str = "", limit: int = 10, offset: int = 0) -> list[sqlite3.Row]:
     allowed = {"active", "expired", "revoked", "cancelled", "all"}
@@ -3992,7 +3966,6 @@ def db_list_subscriptions(status: str = "active", query: str = "", limit: int = 
     now = _subscription_now().isoformat()
     with db_lock:
         conn = get_db()
-        _sync_legacy_active_subscriptions_locked(conn)
         conn.execute("UPDATE subscriptions SET status='expired',updated_at=? WHERE status='active' AND is_permanent=0 AND expires_at<=?", (now, now))
         conn.execute("UPDATE users SET sub_status='expired' WHERE user_id IN (SELECT user_id FROM subscriptions WHERE status='expired') AND lower(sub_status)='active'")
         conn.commit()
