@@ -6,7 +6,7 @@ import hashlib
 import json
 from telegram import MessageEntity, Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ParseMode
-from telegram.error import TelegramError
+from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 from html import escape
 
@@ -933,6 +933,23 @@ def subscription_detail_view(user_id: int):
     return text, InlineKeyboardMarkup(rows)
 
 
+async def _safe_edit_subscription_message(query, text, reply_markup=None):
+    """Update subscription cards without surfacing harmless Telegram no-op errors."""
+    try:
+        await query.edit_message_text(
+            text,
+            reply_markup=reply_markup,
+            parse_mode=ParseMode.HTML,
+        )
+    except BadRequest as exc:
+        message = str(exc).lower()
+        if "message is not modified" in message or "query is too old" in message or "query id is invalid" in message:
+            logger.info("Ignored harmless subscription callback update: %s", type(exc).__name__)
+            return False
+        raise
+    return True
+
+
 async def handle_subscription_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
     action = context.user_data.get("admin_action")
     if not isinstance(action, dict) or action.get("kind") != "subscription":
@@ -1294,7 +1311,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             status = parts[2]
             page = int(parts[3])
             text, keyboard = subscriptions_view(page, status, context.user_data.get("subscription_search", ""))
-            await query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            await _safe_edit_subscription_message(query, text, keyboard)
             return
         if action == "search":
             context.user_data["admin_action"] = {"kind": "subscription", "action": "search"}
@@ -1302,13 +1319,13 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             return
         if action == "detail" and len(parts) == 3:
             text, keyboard = subscription_detail_view(int(parts[2]))
-            await query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            await _safe_edit_subscription_message(query, text, keyboard)
             return
         if action == "extend" and len(parts) == 4:
             try:
                 db_extend_subscription(int(parts[2]), actor_id, int(parts[3]))
                 text, keyboard = subscription_detail_view(int(parts[2]))
-                await query.edit_message_text("✅ تم تمديد الاشتراك.\n\n" + text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+                await _safe_edit_subscription_message(query, "✅ تم تمديد الاشتراك.\n\n" + text, keyboard)
             except (ValueError, TypeError) as exc:
                 await query.answer(str(exc), show_alert=True)
             return
@@ -1329,12 +1346,12 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 return
             db_set_subscription_permanent(int(parts[2]), actor_id)
             text, keyboard = subscription_detail_view(int(parts[2]))
-            await query.edit_message_text("✅ تم تحويل الاشتراك إلى دائم.\n\n" + text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            await _safe_edit_subscription_message(query, "✅ تم تحويل الاشتراك إلى دائم.\n\n" + text, keyboard)
             return
         if action == "reactivate" and len(parts) == 3:
             db_reactivate_subscription(int(parts[2]), actor_id)
             text, keyboard = subscription_detail_view(int(parts[2]))
-            await query.edit_message_text("✅ تمت إعادة تفعيل الاشتراك لمدة شهر.\n\n" + text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            await _safe_edit_subscription_message(query, "✅ تمت إعادة تفعيل الاشتراك لمدة شهر.\n\n" + text, keyboard)
             return
         if action == "revoke" and len(parts) == 3:
             context.user_data["admin_action"] = {"kind": "subscription", "action": "revoke_reason", "user_id": int(parts[2])}
@@ -1344,7 +1361,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             reason = str(context.user_data.pop("subscription_revoke_reason", "إجراء إداري"))
             if db_revoke_subscription(int(parts[2]), actor_id, reason):
                 text, keyboard = subscription_detail_view(int(parts[2]))
-                await query.edit_message_text("✅ تم سحب الاشتراك فورًا.\n\n" + text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+                await _safe_edit_subscription_message(query, "✅ تم سحب الاشتراك فورًا.\n\n" + text, keyboard)
             else:
                 await query.answer("لا يوجد اشتراك فعال لهذا المستخدم.", show_alert=True)
             return
