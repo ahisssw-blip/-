@@ -897,6 +897,7 @@ def subscriptions_view(page: int = 0, status: str = "active", query: str = ""):
         [
             [InlineKeyboardButton("✅ الفعالون", callback_data="adm_sub:list:active:0"), InlineKeyboardButton("⏰ المنتهية", callback_data="adm_sub:list:expired:0")],
             [InlineKeyboardButton("📋 الكل", callback_data="adm_sub:list:all:0"), InlineKeyboardButton("🔎 بحث", callback_data="adm_sub:search")],
+            [InlineKeyboardButton("🧹 مسح البحث", callback_data="adm_sub:clear_search")],
             [InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")],
         ]
     )
@@ -1328,6 +1329,12 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         if action == "search":
             context.user_data["admin_action"] = {"kind": "subscription", "action": "search"}
             await query.edit_message_text("أرسل ID المستخدم أو @username أو الاسم للبحث في الاشتراكات.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data="adm_sub:list:active:0")]]))
+            return
+        if action == "clear_search":
+            context.user_data.pop("subscription_search", None)
+            context.user_data.pop("admin_action", None)
+            text, keyboard = subscriptions_view(0, "active", "")
+            await _safe_edit_subscription_message(query, text, keyboard)
             return
         if action == "detail" and len(parts) == 3:
             text, keyboard = subscription_detail_view(int(parts[2]))
