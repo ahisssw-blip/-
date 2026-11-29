@@ -3,6 +3,8 @@
 import hashlib
 import logging
 import time
+import datetime
+from html import escape
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity
 from telegram.constants import ParseMode
 from telegram.error import BadRequest, TelegramError
@@ -26,6 +28,7 @@ from database import (
     db_is_vip_active,
     db_find_user_id_by_username,
     db_get_variable_payment_details,
+    db_get_subscription_status,
 )
 from handlers.admin import (
     handle_admin_callback,
@@ -33,6 +36,7 @@ from handlers.admin import (
     push_admin_view_snapshot,
     payments_view,
     handle_payment_rejection_input,
+    handle_subscription_admin_input,
 )
 from database import db_get_user_for_ban
 from handlers.common import (
@@ -245,6 +249,57 @@ async def show_private_sub_menu(update: Update, context: ContextTypes.DEFAULT_TY
         await update.message.reply_text(text, reply_markup=kbd, parse_mode=ParseMode.MARKDOWN)
 
 
+async def show_subscription_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """عرض حالة اشتراك المستخدم وطلب الدفعة الجزئية المعلّق إن وجد."""
+    user = update.effective_user
+    status = db_get_subscription_status(user.id)
+    state = str(status.get("status") or "none").lower()
+    if state == "active":
+        if status.get("is_permanent"):
+            expiry = "دائم — لا يوجد تاريخ انتهاء"
+            duration = "دائم"
+        else:
+            expires_at = status.get("expires_at")
+            try:
+                expiry_date = datetime.datetime.fromisoformat(str(expires_at)).astimezone(datetime.timezone.utc)
+                remaining_days = max(0, (expiry_date.date() - datetime.datetime.now(datetime.timezone.utc).date()).days)
+                expiry = expiry_date.strftime("%Y-%m-%d")
+                duration = f"متبقي {remaining_days} يومًا"
+            except (TypeError, ValueError):
+                expiry, duration = "غير محدد", "غير محدد"
+        text = (
+            "📋 <b>حالة اشتراكك</b>\n\n"
+            "الحالة: ✅ <b>مشترك VIP</b>\n"
+            f"المدة: {duration}\n"
+            f"تاريخ الانتهاء: {expiry}"
+        )
+    elif state == "expired":
+        text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ⏰ <b>منتهي</b>\nيمكنك التواصل مع الإدارة للتجديد."
+    elif state in {"revoked", "cancelled"}:
+        text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ❌ <b>غير فعال</b>\nيمكنك التواصل مع الإدارة لإعادة التفعيل."
+    else:
+        text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ❌ <b>غير مشترك</b>"
+    payment = status.get("payment_status") or {}
+    if payment.get("enabled") and str(payment.get("remaining_amount") or "").strip():
+        currency = str(payment.get("currency") or "USD")
+        text += (
+            "\n\n⏳ <b>بانتظار إكمال الدفع</b>\n"
+            f"دفعت: <b>{escape(str(payment.get('paid_amount') or '0'))} {escape(currency)}</b>\n"
+            f"المبلغ المتبقي: <b>{escape(str(payment.get('remaining_amount')))} {escape(currency)}</b>\n"
+            "لإتمام الاشتراك تواصل مع إدارة البوت."
+        )
+    note = str(status.get("admin_note") or "").strip()
+    if note:
+        text += f"\n\n📝 <b>ملاحظة من الإدارة:</b>\n{escape(note)}"
+    keyboard = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🔙 رجوع", callback_data="back_to_start")]]
+    )
+    if update.callback_query:
+        await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+    else:
+        await update.message.reply_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+
+
 async def show_single_private_sub(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """عرض شرح وروابط القنوات الخاصة المحددة لهذا الخيار."""
 
@@ -287,6 +342,17 @@ async def show_single_private_sub(update: Update, context: ContextTypes.DEFAULT_
     channels = load_single_private_channels()
     keyboard = []
 
+    if not channels:
+        text = (
+            "تم التحقق من اشتراكك، لكن روابط الدعوة الخاصة غير مفعّلة في هذه النسخة المحلية.\n"
+            "يجب تجهيز دعوات Telegram المؤقتة وتدوير الروابط تشغيلياً قبل التفعيل."
+        )
+        if update.callback_query:
+            await update.callback_query.edit_message_text(text)
+        else:
+            await update.message.reply_text(text)
+        return
+
     row = []
     for channel in channels:
         row.append(InlineKeyboardButton(channel["name"], url=channel["url"]))
@@ -297,11 +363,6 @@ async def show_single_private_sub(update: Update, context: ContextTypes.DEFAULT_
 
     if row:
         keyboard.append(row)
-
-    # زر مختارات/نخبة بعرض سطر مستقل
-    keyboard.append(
-        [InlineKeyboardButton("🔥مختارات/نخبة🔥", url="https://t.me/+7Ho7TCzT0icyZGU0")]
-    )
 
     # زر الرجوع في سطر مستقل
     keyboard.append([InlineKeyboardButton("🔙 رجــوع", callback_data="private_sub")])
@@ -578,6 +639,14 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data or ""
     user = update.effective_user
+    chat = getattr(update, "effective_chat", None)
+    private_only = (
+        data.startswith(("meth_", "pay_", "offer_admin", "offer:pay", "adm_", "bcast:"))
+        or data in {"private_sub", "private_channels", "single_private_sub"}
+    )
+    if private_only and chat is not None and chat.type != "private":
+        await query.answer("هذا الإجراء متاح في المحادثة الخاصة مع البوت فقط.", show_alert=True)
+        return
     if not data:
         try:
             await query.answer("هذا الزر لا يحتوي على إجراء صالح.", show_alert=True)
@@ -656,6 +725,9 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif data == "private_sub":
         await show_private_sub_menu(update, context)
+
+    elif data == "subscription_status":
+        await show_subscription_status(update, context)
 
     elif data == "private_channels":
         await show_single_private_sub(update, context)
@@ -991,6 +1063,9 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if user.id in ADMIN_IDS and context.user_data.get("admin_action") == "payment_rejection_reason":
         await handle_payment_rejection_input(update, context, text)
+        return
+
+    if user.id in ADMIN_IDS and await handle_subscription_admin_input(update, context, text):
         return
 
     if user.id in ADMIN_IDS and await offer_admin_text_input(update, context):
