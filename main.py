@@ -24,6 +24,7 @@ from telegram.ext import (
     CallbackQueryHandler,
     MessageHandler,
     ChatMemberHandler,
+    ChatJoinRequestHandler,
     filters,
 )
 
@@ -59,6 +60,7 @@ from database import db_upsert_linked_channel
 from handlers.publisher import build_publisher_conversation, handle_post_reaction
 from handlers.payment import cleanup_expired_payment_links_job
 from handlers.offers import expire_due_offer_claims_job
+from handlers.referrals import handle_join_request, referral_membership_check_job
 
 __all__ = [
     "ADMIN_IDS",
@@ -295,6 +297,7 @@ def main():
             ChatMemberHandler.MY_CHAT_MEMBER,
         )
     )
+    app.add_handler(ChatJoinRequestHandler(handle_join_request))
     app.add_handler(CallbackQueryHandler(handle_post_reaction, pattern=r"^pr:"))
     app.add_handler(CallbackQueryHandler(handle_callback))
     app.add_handler(
@@ -329,6 +332,12 @@ def main():
             first=600,
         )
         app.job_queue.run_repeating(
+            referral_membership_check_job,
+            interval=600,
+            first=600,
+            name="referral-membership-check",
+        )
+        app.job_queue.run_repeating(
             cleanup_expired_payment_links_job,
             interval=15,
             first=5,
@@ -348,7 +357,7 @@ def main():
     logger.info("🚀 البوت v6.0 يعمل الآن بكافة التعديلات المطلوبة!")
     try:
         app.run_polling(
-            allowed_updates=["message", "callback_query", "my_chat_member"],
+            allowed_updates=["message", "callback_query", "my_chat_member", "chat_join_request"],
             drop_pending_updates=False,
         )
     finally:
