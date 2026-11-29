@@ -29,7 +29,6 @@ def _keyboard(
         [InlineKeyboardButton("🔗 إنشاء/تحديث الرابط", callback_data="ref:create")],
         [InlineKeyboardButton("🎁 طلب اشتراك مجاني", callback_data="ref:request")],
         [InlineKeyboardButton("🔄 تحديث", callback_data="ref:refresh")],
-        [InlineKeyboardButton("✖️ إغلاق", callback_data="ref:close")],
     ]
     return InlineKeyboardMarkup(rows)
 
@@ -199,13 +198,6 @@ async def handle_referral_callback(update, context) -> bool:
         return True
     if data == "ref:refresh":
         await show_referrals(update, context)
-        return True
-    if data == "ref:close":
-        try:
-            await query.edit_message_text("تم إغلاق واجهة الاشتراك المجاني بالدعوات.")
-        except BadRequest as exc:
-            if "message is not modified" not in str(exc).lower():
-                raise
         return True
     if data == "ref:create":
         await create_invite(update, context)
