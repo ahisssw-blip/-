@@ -185,9 +185,40 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(database.db_referral_stats(2001)["counted"], 1)
         self.assertTrue(database.db_revoke_referral_if_member_left(referral["id"]))
         self.assertEqual(database.db_referral_stats(2001)["revoked"], 1)
-        database.db_set_referral_settings(channel_id=-1002, actor_id=777)
+        change = database.db_change_referral_channel(-1002, 777)
+        self.assertEqual(change["affected_users"], 1)
+        pending_notifications = database.db_list_referral_channel_notifications()
+        self.assertEqual(len(pending_notifications), 1)
+        self.assertTrue(
+            database.db_mark_referral_channel_notification_sent(
+                pending_notifications[0]["change_id"], pending_notifications[0]["user_id"]
+            )
+        )
+        self.assertEqual(database.db_list_referral_channel_notifications(), [])
         self.assertEqual(database.db_get_user_invite_link(2001, -1001)["invite_link"], "https://t.me/+ref-one")
         self.assertEqual(database.db_get_referral_settings()["channel_id"], -1002)
+
+    def test_referral_channel_notification_retries_after_telegram_failure(self):
+        from handlers.referrals import referral_channel_notification_job
+
+        database.db_set_referral_settings(channel_id=-1001)
+        database.db_create_user_invite_link(2101, -1001, "https://t.me/+ref-two")
+        change = database.db_change_referral_channel(-1002, 777)
+        self.assertIsNone(database.db_change_referral_channel(-1002, 777))
+        self.assertEqual(change["affected_users"], 1)
+
+        class NotificationBot(FakeBot):
+            async def get_me(self):
+                return SimpleNamespace(username="test_bot")
+
+        failed_bot = NotificationBot(forbidden_ids={2101})
+        asyncio.run(referral_channel_notification_job(SimpleNamespace(bot=failed_bot)))
+        self.assertEqual(len(database.db_list_referral_channel_notifications()), 1)
+
+        successful_bot = NotificationBot()
+        asyncio.run(referral_channel_notification_job(SimpleNamespace(bot=successful_bot)))
+        self.assertEqual(database.db_list_referral_channel_notifications(), [])
+        self.assertEqual(successful_bot.sent[0][0], 2101)
 
     def test_offer_expiry_is_enforced_before_claim(self):
         offer_id, token_hash = self._new_offer(capacity=5, duration=60)
