@@ -155,6 +155,40 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(database.db_get_offer(offer_id)["claimed_count"], 2)
         self.assertEqual(second_offer["status"], "sold_out")
 
+    def test_referral_lifecycle_is_manual_delayed_and_revocable(self):
+        settings = database.db_get_referral_settings()
+        self.assertEqual(settings["enabled"], 0)
+        database.db_set_referral_settings(
+            enabled=True, channel_id=-1001, count_hours=48, points_required=2, actor_id=777
+        )
+        link = database.db_create_user_invite_link(2001, -1001, "https://t.me/+ref-one")
+        self.assertEqual(link["invite_link"], "https://t.me/+ref-one")
+        inserted, referral = database.db_create_referral_join_request(
+            2001, 3001, -1001, "https://t.me/+ref-one"
+        )
+        self.assertTrue(inserted)
+        duplicate, duplicate_row = database.db_create_referral_join_request(
+            2001, 3001, -1001, "https://t.me/+ref-one"
+        )
+        self.assertFalse(duplicate)
+        self.assertEqual(duplicate_row["id"], referral["id"])
+        self.assertEqual(database.db_referral_stats(2001)["pending"], 1)
+        self.assertTrue(database.db_approve_referral(referral["id"], 777))
+        with database.db_lock:
+            database.get_db().execute(
+                "UPDATE referrals SET count_expires_at=? WHERE id=?",
+                ((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)).isoformat(), referral["id"]),
+            )
+            database.get_db().commit()
+        self.assertEqual(len(database.db_list_due_referrals()), 1)
+        self.assertTrue(database.db_promote_due_referral(referral["id"], True))
+        self.assertEqual(database.db_referral_stats(2001)["counted"], 1)
+        self.assertTrue(database.db_revoke_referral_if_member_left(referral["id"]))
+        self.assertEqual(database.db_referral_stats(2001)["revoked"], 1)
+        database.db_set_referral_settings(channel_id=-1002, actor_id=777)
+        self.assertEqual(database.db_get_user_invite_link(2001, -1001)["invite_link"], "https://t.me/+ref-one")
+        self.assertEqual(database.db_get_referral_settings()["channel_id"], -1002)
+
     def test_offer_expiry_is_enforced_before_claim(self):
         offer_id, token_hash = self._new_offer(capacity=5, duration=60)
         expired_at = (
@@ -1003,12 +1037,13 @@ class BotIntegrationTests(unittest.TestCase):
     def test_10_channel_buttons_keep_three_columns_and_main_actions_last(self):
         markup = main.build_channels_keyboard()
         rows = markup.inline_keyboard
-        channel_rows = rows[:-3]
+        channel_rows = rows[:-4]
         self.assertTrue(all(1 <= len(row) <= 3 for row in channel_rows))
         self.assertTrue(all(len(row) == 3 for row in channel_rows[:-1]))
-        self.assertEqual(rows[-3][0].callback_data, "subscription_status")
-        self.assertEqual(rows[-2][0].callback_data, "private_sub")
-        self.assertEqual(rows[-1][0].callback_data, "support")
+        self.assertEqual(rows[-4][0].callback_data, "subscription_status")
+        self.assertEqual(rows[-3][0].callback_data, "private_sub")
+        self.assertEqual(rows[-2][0].callback_data, "support")
+        self.assertEqual(rows[-1][0].callback_data, "ref:view")
 
     def test_11_start_command_renders_welcome_and_keyboard(self):
         user = FakeUser(1101, "Alice")
