@@ -45,7 +45,12 @@ from handlers.common import (
     run_broadcast,
     safe_send,
 )
-from handlers.referrals import handle_referral_admin_input, handle_referral_callback
+from handlers.referrals import (
+    REFERRAL_START_PAYLOAD,
+    handle_referral_admin_input,
+    handle_referral_callback,
+    show_referrals,
+)
 from handlers.payment import (
     handle_temporary_payment_start,
     process_payment_gateway_admin_input,
@@ -98,6 +103,10 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if context.args and await start_offer_from_deeplink(update, context, context.args[0]):
+        return
+
+    if context.args and context.args[0] == REFERRAL_START_PAYLOAD:
+        await show_referrals(update, context)
         return
 
     if context.args and await handle_temporary_payment_start(update, context, context.args[0]):
