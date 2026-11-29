@@ -42,7 +42,7 @@ def referral_view(user_id: int):
         f"المحتسبة: <b>{stats['counted']}</b>\nقيد التحقق: <b>{stats['pending']}</b>\n"
         f"الملغاة: <b>{stats['revoked']}</b>\nالمطلوب: <b>{required}</b>\n"
         f"المتبقي: <b>{max(0, required - stats['available'])}</b>\n\n"
-        "لا تُحتسب الدعوة إلا بعد قبول طلب الانضمام وبقاء العضو في القناة."
+        "بعد الوصول للرقم المطلوب، اضغط على طلب اشتراك مجاني، ويتم تفعيل الاشتراك بشكل فوري."
     )
     invite = db.db_get_user_invite_link(user_id, int(settings["channel_id"]))
     if invite:
