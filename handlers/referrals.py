@@ -28,7 +28,7 @@ def _keyboard(
     rows += [
         [InlineKeyboardButton("🔗 إنشاء/تحديث الرابط", callback_data="ref:create")],
         [InlineKeyboardButton("🎁 طلب اشتراك مجاني", callback_data="ref:request")],
-        [InlineKeyboardButton("🔄 تحديث", callback_data="ref:view")],
+        [InlineKeyboardButton("🔄 تحديث", callback_data="ref:refresh")],
         [InlineKeyboardButton("✖️ إغلاق", callback_data="ref:close")],
     ]
     return InlineKeyboardMarkup(rows)
@@ -192,6 +192,12 @@ async def handle_referral_callback(update, context) -> bool:
     if not data.startswith("ref:"):
         return False
     if data == "ref:view":
+        await query.answer(
+            "هذا الزر قديم. تواصل مع الإدارة لتزويدك بالصفحة الجديدة الخاصة.",
+            show_alert=True,
+        )
+        return True
+    if data == "ref:refresh":
         await show_referrals(update, context)
         return True
     if data == "ref:close":
