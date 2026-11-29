@@ -1277,16 +1277,28 @@ def db_payment_code_exists(pay_code: str) -> bool:
         )
 
 
+def db_get_payment_status(payment_id: int, user_id: int) -> str | None:
+    with db_lock:
+        row = get_db().execute(
+            "SELECT status FROM payments WHERE id=? AND user_id=?",
+            (int(payment_id), int(user_id)),
+        ).fetchone()
+        return str(row["status"]) if row else None
+
+
 def db_decide_payment(
     payment_id: int,
     user_id: int,
     approved: bool,
     reject_reason: str = "",
     actor_id: int | None = None,
+    acceptance_type: str = "full",
 ) -> bool:
     """Apply an admin decision once, and only to a pending payment for that user."""
+    if acceptance_type not in {"full", "temporary", "partial"}:
+        raise ValueError("Unsupported payment acceptance type")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    status = "approved" if approved else "rejected"
+    status = "approved" if approved and acceptance_type != "partial" else ("partial" if approved else "rejected")
     with db_lock:
         conn = get_db()
         try:
@@ -1297,7 +1309,7 @@ def db_decide_payment(
                 (
                     status,
                     now,
-                    (reject_reason or "")[:1000] if not approved else "",
+                    (reject_reason or "")[:1000] if not approved else ("قيد إكمال الدفع" if acceptance_type == "partial" else ""),
                     actor_id,
                     now,
                     payment_id,
@@ -1313,17 +1325,39 @@ def db_decide_payment(
                 if actor_id is not None:
                     db_record_admin_audit_locked(conn, int(actor_id), "payment_decision", "payment", payment_id, {"approved": bool(approved)})
             if changed and approved:
-                conn.execute(
-                    "UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?",
-                    (user_id,),
-                )
-                conn.execute(
-                    """INSERT INTO subscriptions
-                       (user_id,plan,status,is_permanent,source,created_at,updated_at)
-                       SELECT ?, 'VIP', 'active', 1, 'payment', ?, ?
-                       WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id=?)""",
-                    (int(user_id), now, now, int(user_id)),
-                )
+                if acceptance_type == "partial":
+                    conn.execute("UPDATE users SET sub_status='pending',sub_type='VIP' WHERE user_id=?", (user_id,))
+                    conn.execute(
+                        "UPDATE subscriptions SET status='pending',is_permanent=0,expires_at=NULL,admin_note='قيد إكمال الدفع',updated_by=?,updated_at=? WHERE user_id=?",
+                        (actor_id, now, int(user_id)),
+                    )
+                    conn.execute(
+                        """INSERT INTO subscriptions
+                           (user_id,plan,status,is_permanent,source,admin_note,created_at,updated_at)
+                           SELECT ?, 'VIP', 'pending', 0, 'payment', 'قيد إكمال الدفع', ?, ?
+                           WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id=?)""",
+                        (int(user_id), now, now, int(user_id)),
+                    )
+                else:
+                    expires_at = None
+                    is_permanent = 1
+                    if acceptance_type == "temporary":
+                        expires_at = (_subscription_now() + datetime.timedelta(days=30)).isoformat()
+                        is_permanent = 0
+                    conn.execute("UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (user_id,))
+                    conn.execute(
+                        "UPDATE subscriptions SET status='active',is_permanent=?,expires_at=?,admin_note='',updated_by=?,updated_at=? WHERE user_id=?",
+                        (is_permanent, expires_at, actor_id, now, int(user_id)),
+                    )
+                    conn.execute(
+                        """INSERT INTO subscriptions
+                           (user_id,plan,status,is_permanent,expires_at,source,created_at,updated_at)
+                           SELECT ?, 'VIP', 'active', ?, ?, 'payment', ?, ?
+                           WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id=?)""",
+                        (int(user_id), is_permanent, expires_at, now, now, int(user_id)),
+                    )
+                if actor_id is not None:
+                    db_record_admin_audit_locked(conn, int(actor_id), "payment_acceptance_type", "payment", payment_id, {"type": acceptance_type})
             if changed:
                 link = conn.execute(
                     "SELECT gateway, link_seq FROM payment_link_history WHERE payment_id=?",
@@ -3953,8 +3987,9 @@ def db_get_subscription_status(user_id: int) -> dict[str, Any]:
         balance = conn.execute("SELECT * FROM subscription_payment_status WHERE user_id=?", (int(user_id),)).fetchone()
         user = conn.execute("SELECT sub_status,sub_type FROM users WHERE user_id=?", (int(user_id),)).fetchone()
         result = dict(row) if row else {"user_id": int(user_id), "status": "none", "plan": "VIP", "is_permanent": 0}
-        if not row and user and str(user["sub_status"]).lower() == "active":
-            result.update({"user_id": int(user_id), "plan": user["sub_type"] or "VIP", "status": "active", "is_permanent": 1, "source": "legacy"})
+        if not row and user and str(user["sub_status"]).lower() in {"active", "pending"}:
+            user_state = str(user["sub_status"]).lower()
+            result.update({"user_id": int(user_id), "plan": user["sub_type"] or "VIP", "status": user_state, "is_permanent": 1 if user_state == "active" else 0, "source": "legacy"})
         result["payment_status"] = dict(balance) if balance else None
         conn.commit()
         return result
