@@ -12,7 +12,6 @@ from html import escape
 
 from config import ADMIN_IDS, OWNER_ID
 from handlers.common import admin_only, backup_database, safe_send
-from locales import TEXT
 from database import (
     db_get_stats,
     db_get_payments,
@@ -20,6 +19,7 @@ from database import (
     db_get_bot_bans,
     db_count_bot_bans,
     db_decide_payment,
+    db_get_payment_status,
     db_get_linked_channels,
     db_toggle_linked_channel,
     db_add_global_ban,
@@ -2325,6 +2325,47 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         text, keyboard, _ = payments_view(page, status, search)
         await query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
 
+    elif data.startswith("adm_pay_accept_"):
+        try:
+            kind, raw_payment_id, raw_user_id, source = data.split(":", 3)
+            payment_id = int(raw_payment_id)
+            user_id = int(raw_user_id)
+            page = 0 if source == "notice" else int(source)
+        except (ValueError, TypeError):
+            await query.answer("بيانات القبول غير صالحة.", show_alert=True)
+            return
+        acceptance_type = kind.removeprefix("adm_pay_accept_")
+        if acceptance_type not in {"full", "temporary", "partial"}:
+            await query.answer("نوع القبول غير صالح.", show_alert=True)
+            return
+        changed = db_decide_payment(
+            payment_id,
+            user_id,
+            approved=True,
+            actor_id=update.effective_user.id,
+            acceptance_type=acceptance_type,
+        )
+        if not changed:
+            await query.answer("هذا الطلب لم يعد معلقاً، ربما عولج سابقاً.", show_alert=True)
+            if source == "notice":
+                await query.edit_message_text("⚠️ هذا الطلب لم يعد معلقًا، ربما عولج سابقًا.")
+            return
+        labels = {
+            "full": ("✅ تمت الموافقة الكاملة وتفعيل الاشتراك الدائم.", "✅ تمت الموافقة الكاملة على اشتراكك وتفعيله."),
+            "temporary": ("✅ تمت الموافقة وتفعيل الاشتراك لمدة شهر.", "✅ تمت الموافقة على اشتراكك وتفعيله لمدة شهر."),
+            "partial": ("⏳ تم قبول الدفعة جزئيًا ووضع الاشتراك قيد المعالجة.", "⏳ تم قبول دفعتك جزئيًا، واشتراكك الآن قيد المعالجة حتى إكمال الدفع."),
+        }
+        admin_text, user_text = labels[acceptance_type]
+        await safe_send(context.bot, user_id, text=user_text, parse_mode=ParseMode.HTML)
+        await query.answer(admin_text)
+        if source == "notice":
+            await query.edit_message_text(admin_text)
+            return
+        status = str(context.user_data.get("payment_status", "pending"))
+        search = str(context.user_data.get("payment_search", ""))
+        text, keyboard, _ = payments_view(page, status, search)
+        await query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+
     elif data.startswith("adm_pay_ok:") or data.startswith("adm_pay_no:"):
         try:
             action, raw_payment_id, raw_user_id, source = data.split(":")
@@ -2366,57 +2407,24 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 ),
             )
             return
-        changed = db_decide_payment(
-            payment_id,
-            user_id,
-            approved=approved,
-            actor_id=update.effective_user.id,
-        )
-
-        if not changed:
-            await query.answer(
-                "هذا الطلب لم يعد معلقاً، ربما عولج سابقاً.",
-                show_alert=True,
-            )
-
+        if db_get_payment_status(payment_id, user_id) != "pending":
+            await query.answer("هذا الطلب لم يعد معلقاً، ربما عولج سابقاً.", show_alert=True)
             if is_direct_notice:
                 await query.edit_message_text("⚠️ هذا الطلب لم يعد معلقًا، ربما عولج سابقًا.")
-                return
-
-        else:
-            if approved:
-                await safe_send(
-                    context.bot,
-                    user_id,
-                    text=TEXT["payment_approved"],
-                    parse_mode=ParseMode.HTML,
-                )
-                await query.answer("تمت الموافقة وتفعيل الاشتراك.")
-                result_text = (
-                    f"✅ تمت الموافقة على طلب الدفع #{payment_id} "
-                    f"وتفعيل الاشتراك للمستخدم {user_id}."
-                )
-            else:
-                await safe_send(
-                    context.bot,
-                    user_id,
-                    text=TEXT["payment_rejected"],
-                )
-                await query.answer("تم رفض الطلب.")
-                result_text = f"❌ تم رفض طلب الدفع #{payment_id} للمستخدم {user_id}."
-
-            if is_direct_notice:
-                await query.edit_message_text(result_text)
-                return
-
-        status = str(context.user_data.get("payment_status", "pending"))
-        search = str(context.user_data.get("payment_search", ""))
-        text, keyboard, _ = payments_view(page, status, search)
+            return
+        await query.answer()
         await query.edit_message_text(
-            text,
-            reply_markup=keyboard,
-            parse_mode=ParseMode.HTML,
+            f"اختر نوع قبول طلب الدفع #{payment_id} للمستخدم {user_id}:",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton("✅ قبول كامل — دائم", callback_data=f"adm_pay_accept_full:{payment_id}:{user_id}:{source}")],
+                    [InlineKeyboardButton("🗓 قبول مؤقت — شهر", callback_data=f"adm_pay_accept_temporary:{payment_id}:{user_id}:{source}")],
+                    [InlineKeyboardButton("⏳ قبول جزئي — قيد المعالجة", callback_data=f"adm_pay_accept_partial:{payment_id}:{user_id}:{source}")],
+                    [InlineKeyboardButton("❌ إلغاء", callback_data="adm_pending")],
+                ]
+            ),
         )
+        return
     elif data == "adm_ban_menu":
         context.user_data["admin_action"] = "ban"
         await query.edit_message_text(
