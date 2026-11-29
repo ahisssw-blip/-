@@ -1073,9 +1073,19 @@ class BotIntegrationTests(unittest.TestCase):
         partial_choice = next(button for button in buttons if "adm_pay_accept_partial:" in button.callback_data)
         update.callback_query = FakeQuery(partial_choice.callback_data)
         asyncio.run(main.handle_callback(update, context))
+        self.assertEqual(len(bot.sent), 0)
+        self.assertEqual(context.user_data["admin_action"], "payment_partial_amounts")
+        amount_update = SimpleNamespace(
+            effective_user=FakeUser(777),
+            message=FakeMessage("10;5;USD;دفعة أولى"),
+        )
+        asyncio.run(main.handle_text(amount_update, context))
         self.assertEqual(database.db_get_subscription_status(user.id)["status"], "pending")
         self.assertEqual(len(bot.sent), 1)
         self.assertIn("قيد المعالجة", bot.sent[0][1]["text"])
+        payment_status = database.db_get_subscription_status(user.id)["payment_status"]
+        self.assertEqual(payment_status["paid_amount"], "10")
+        self.assertEqual(payment_status["remaining_amount"], "5")
 
         user_update = SimpleNamespace(effective_user=user, callback_query=FakeQuery("subscription_status"))
         asyncio.run(main.handle_callback(user_update, SimpleNamespace(user_data={}, bot=bot)))
@@ -1085,6 +1095,39 @@ class BotIntegrationTests(unittest.TestCase):
         user_update.callback_query = FakeQuery("subscription_pending")
         asyncio.run(main.handle_callback(user_update, SimpleNamespace(user_data={}, bot=bot)))
         self.assertIn("قيد المعالجة", user_update.callback_query.edits[0][0])
+
+    def test_partial_acceptance_invalid_input_and_cancel_keep_payment_pending(self):
+        user = FakeUser(1303, "Partial_Invalid")
+        database.db_upsert_user(user)
+        payment_id, _ = database.db_insert_payment_if_new(user.id, "VIP", "usdt", "partial-invalid")
+        bot = FakeBot()
+        context = SimpleNamespace(
+            user_data={
+                "admin_action": "payment_partial_amounts",
+                "payment_partial_acceptance": {
+                    "payment_id": payment_id,
+                    "user_id": user.id,
+                    "page": 0,
+                    "source": "notice",
+                },
+            },
+            bot=bot,
+        )
+        invalid_update = SimpleNamespace(
+            effective_user=FakeUser(777), message=FakeMessage("10;;USD")
+        )
+        asyncio.run(main.handle_text(invalid_update, context))
+        self.assertEqual(database.db_get_payment_status(payment_id, user.id), "pending")
+        self.assertEqual(context.user_data["admin_action"], "payment_partial_amounts")
+        self.assertIn("الصيغة غير صحيحة", invalid_update.message.replies[0][0])
+
+        cancel_update = SimpleNamespace(
+            effective_user=FakeUser(777), callback_query=FakeQuery("adm_pending")
+        )
+        asyncio.run(main.handle_callback(cancel_update, context))
+        self.assertNotIn("payment_partial_acceptance", context.user_data)
+        self.assertNotIn("admin_action", context.user_data)
+        self.assertEqual(database.db_get_payment_status(payment_id, user.id), "pending")
 
     def test_14_support_and_start_callbacks_remain_functional(self):
         context = SimpleNamespace(user_data={}, bot=FakeBot())
