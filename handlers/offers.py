@@ -1572,7 +1572,7 @@ async def offer_admin_callback(
             if not currently_enabled and not _method_ready(method, settings):
                 await query.answer("أكمل إعداد السعر وبيانات الدفع أولاً.", show_alert=True)
                 return True
-            db_set_offer_payment_enabled(method, not currently_enabled)
+            db_set_offer_payment_enabled(method, not currently_enabled, actor_id=update.effective_user.id)
             text, keyboard = _settings_menu()
             await _safe_edit_callback_text(
                 context, query, text, reply_markup=keyboard, parse_mode=ParseMode.HTML
@@ -1720,7 +1720,7 @@ async def offer_admin_callback(
                     ),
                 )
                 return True
-            if not db_decide_offer_payment(payment_id, True):
+            if not db_decide_offer_payment(payment_id, True, actor_id=update.effective_user.id):
                 current = db_get_offer_payment(payment_id)
                 if current:
                     text, keyboard = _payment_admin_card(current)
@@ -1893,7 +1893,7 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
                 "الرابط غير صالح. أرسل رابط HTTPS كاملاً دون بيانات دخول مضمنة (حتى 2000 حرف).",
             )
             return True
-        db_set_offer_public_visa_url(text)
+        db_set_offer_public_visa_url(text, actor_id=update.effective_user.id)
         context.user_data.pop("offer_admin_flow", None)
         view_text, keyboard = _settings_menu()
         await _replace_admin_current_card(
@@ -1930,13 +1930,13 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
                     context, flow, "أرسل عنوان محفظة USDT على TRC20، أو أرسل — لتجاوزه."
                 )
                 return True
-            db_set_offer_payment_settings(method, values["price"])
+            db_set_offer_payment_settings(method, values["price"], actor_id=update.effective_user.id)
         elif step == "payment_code":
             if not text or len(text) > 500:
                 await _edit_admin_prompt(context, flow, "معلومات الدفع مطلوبة وبحد أقصى 500 حرف.")
                 return True
             values["payment_code"] = text
-            db_set_offer_payment_settings(method, values.get("price", ""), values["payment_code"])
+            db_set_offer_payment_settings(method, values.get("price", ""), values["payment_code"], actor_id=update.effective_user.id)
         elif step == "wallet_trc20":
             values["wallet_trc20"] = "" if text == "—" else text
             if values["wallet_trc20"] and len(values["wallet_trc20"]) > 250:
@@ -1963,6 +1963,7 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
                 "",
                 values.get("wallet_bep20", ""),
                 values.get("wallet_trc20", ""),
+                actor_id=update.effective_user.id,
             )
         context.user_data.pop("offer_admin_flow", None)
         view_text, keyboard = _settings_menu()
@@ -2024,7 +2025,7 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
         if not text or len(text) > 1000:
             await _edit_admin_prompt(context, flow, "سبب الرفض مطلوب وبحد أقصى 1000 حرف.")
             return True
-        if not db_decide_offer_payment(payment_id, False, text):
+        if not db_decide_offer_payment(payment_id, False, text, actor_id=update.effective_user.id):
             context.user_data.pop("offer_admin_flow", None)
             await _replace_admin_current_card(
                 context,
