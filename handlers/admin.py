@@ -4,6 +4,7 @@ import logging
 import secrets
 import hashlib
 import json
+from decimal import Decimal, InvalidOperation
 from telegram import MessageEntity, Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ParseMode
 from telegram.error import BadRequest, TelegramError
@@ -1062,6 +1063,84 @@ async def handle_payment_rejection_input(
     return True
 
 
+async def handle_partial_payment_acceptance_input(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, text: str
+) -> bool:
+    decision = context.user_data.get("payment_partial_acceptance")
+    if not isinstance(decision, dict):
+        return False
+    parts = [part.strip() for part in text.split(";", 3)]
+    if len(parts) < 2 or not parts[0] or not parts[1]:
+        await update.message.reply_text(
+            "الصيغة غير صحيحة. أرسل: المبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية\n"
+            "مثال: 10;5;USD;دفعة أولى"
+        )
+        return True
+    paid_amount, remaining_amount = parts[0], parts[1]
+    try:
+        paid_value = Decimal(paid_amount)
+        remaining_value = Decimal(remaining_amount)
+        if (
+            not paid_value.is_finite()
+            or not remaining_value.is_finite()
+            or paid_value < 0
+            or remaining_value < 0
+        ):
+            raise InvalidOperation
+    except InvalidOperation:
+        await update.message.reply_text("المبلغان يجب أن يكونا رقمين غير سالبين. أعد الإرسال بالقالب المطلوب.")
+        return True
+    currency = parts[2] if len(parts) > 2 and parts[2] else "USD"
+    note = parts[3] if len(parts) > 3 else ""
+    try:
+        changed = db_decide_payment(
+            int(decision["payment_id"]),
+            int(decision["user_id"]),
+            approved=True,
+            actor_id=update.effective_user.id,
+            acceptance_type="partial",
+        )
+        if not changed:
+            context.user_data.pop("payment_partial_acceptance", None)
+            context.user_data.pop("admin_action", None)
+            await update.message.reply_text("هذا الطلب لم يعد معلقًا؛ ربما تمت معالجته سابقًا.")
+            return True
+        db_set_subscription_payment_status(
+            int(decision["user_id"]),
+            update.effective_user.id,
+            paid_amount,
+            remaining_amount,
+            currency,
+            note,
+        )
+    except (TypeError, ValueError):
+        await update.message.reply_text("المبلغ أو الصيغة غير صالحة. أعد الإرسال بالقالب المطلوب.")
+        return True
+    context.user_data.pop("payment_partial_acceptance", None)
+    context.user_data.pop("admin_action", None)
+    user_id = int(decision["user_id"])
+    await safe_send(
+        context.bot,
+        user_id,
+        text=(
+            "⏳ <b>قيد المعالجة</b>\n\n"
+            f"تم تسجيل دفعة بقيمة <b>{escape(paid_amount)} {escape(currency)}</b>.\n"
+            f"المبلغ المتبقي: <b>{escape(remaining_amount)} {escape(currency)}</b>.\n"
+            "لإكمال الاشتراك تواصل مع إدارة البوت."
+        ),
+        parse_mode=ParseMode.HTML,
+    )
+    result = f"⏳ تم قبول الدفعة جزئيًا للمستخدم {user_id} وتسجيل المبلغ المتبقي."
+    if decision.get("source") == "notice":
+        await update.message.reply_text(result)
+    else:
+        status = str(context.user_data.get("payment_status", "pending"))
+        search = str(context.user_data.get("payment_search", ""))
+        view_text, keyboard, _ = payments_view(int(decision.get("page", 0)), status, search)
+        await update.message.reply_text(view_text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+    return True
+
+
 async def bot_can_ban_in_channel(bot, chat_id: int) -> bool:
     try:
         me = await bot.get_me()
@@ -1268,6 +1347,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         for key in (
             "admin_action",
             "payment_rejection",
+            "payment_partial_acceptance",
             "broadcast_flow",
             "broadcast_temp_minutes",
             "replying_to_user",
@@ -1300,6 +1380,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         for key in (
             "admin_action",
             "payment_rejection",
+            "payment_partial_acceptance",
             "broadcast_flow",
             "broadcast_temp_minutes",
             "replying_to_user",
@@ -2241,6 +2322,9 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             await query.message.reply_text(result_text)
 
     elif data == "adm_pending":
+        context.user_data.pop("payment_partial_acceptance", None)
+        if context.user_data.get("admin_action") == "payment_partial_amounts":
+            context.user_data.pop("admin_action", None)
         context.user_data["payment_status"] = "pending"
         context.user_data["payment_search"] = ""
         text, keyboard, _ = payments_view()
@@ -2337,6 +2421,27 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         acceptance_type = kind.removeprefix("adm_pay_accept_")
         if acceptance_type not in {"full", "temporary", "partial"}:
             await query.answer("نوع القبول غير صالح.", show_alert=True)
+            return
+        if db_get_payment_status(payment_id, user_id) != "pending":
+            await query.answer("هذا الطلب لم يعد معلقاً، ربما عولج سابقاً.", show_alert=True)
+            return
+        if acceptance_type == "partial":
+            context.user_data["payment_partial_acceptance"] = {
+                "payment_id": payment_id,
+                "user_id": user_id,
+                "page": page,
+                "source": source,
+            }
+            context.user_data["admin_action"] = "payment_partial_amounts"
+            await query.answer()
+            await query.edit_message_text(
+                f"أدخل بيانات القبول الجزئي لطلب الدفع #{payment_id} بالصيغة:\n"
+                "المبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية\n\n"
+                "مثال: 10;5;USD;دفعة أولى",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("❌ إلغاء", callback_data="adm_pending")]]
+                ),
+            )
             return
         changed = db_decide_payment(
             payment_id,
