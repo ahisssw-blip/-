@@ -1221,7 +1221,13 @@ async def _restore_previous_admin_view(query, context) -> bool:
     entities = snapshot.get("entities")
     if entities:
         kwargs["entities"] = entities
-    await query.edit_message_text(text, **kwargs)
+    try:
+        await query.edit_message_text(text, **kwargs)
+    except BadRequest as exc:
+        if "message is not modified" in str(exc).lower():
+            logger.info("Previous admin view was already displayed")
+            return True
+        raise
     return True
 
 
