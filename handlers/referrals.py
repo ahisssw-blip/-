@@ -329,3 +329,42 @@ async def referral_membership_check_job(context):
                 db.db_revoke_referral_if_member_left(int(row["id"]))
         except Exception:
             logger.warning("Counted referral membership check failed without changing state")
+
+
+async def referral_channel_notification_job(context):
+    pending = db.db_list_referral_channel_notifications(50)
+    if not pending:
+        return
+    try:
+        bot_user = await context.bot.get_me()
+        if not bot_user.username:
+            return
+        entry_link = f"https://t.me/{bot_user.username}?start={REFERRAL_START_PAYLOAD}"
+    except TelegramError:
+        logger.warning("Could not build referral channel-change notification link")
+        return
+    for row in pending:
+        text = (
+            "📢 <b>تحديث نظام الاشتراك المجاني بالدعوات</b>\n\n"
+            "تم تحديث قناة الدعوات من قبل الإدارة.\n\n"
+            "تم الحفاظ على جميع نقاطك وإحالاتك السابقة دون تغيير.\n"
+            "عند فتح واجهة الاشتراك المجاني سيظهر لك رابط دعوتك الجديد للقناة الحالية.\n\n"
+            "لا تحتاج إلى اتخاذ أي إجراء بخصوص الإحالات السابقة."
+        )
+        try:
+            await context.bot.send_message(
+                chat_id=int(row["user_id"]),
+                text=text,
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("🎁 فتح الاشتراك المجاني بالدعوات", url=entry_link)]]
+                ),
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+            )
+        except TelegramError:
+            logger.warning(
+                "Could not send referral channel-change notification to user_id=%s",
+                row["user_id"],
+            )
+            continue
+        db.db_mark_referral_channel_notification_sent(row["change_id"], row["user_id"])
