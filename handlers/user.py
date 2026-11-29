@@ -45,6 +45,7 @@ from handlers.common import (
     run_broadcast,
     safe_send,
 )
+from handlers.referrals import handle_referral_admin_input, handle_referral_callback
 from handlers.payment import (
     handle_temporary_payment_start,
     process_payment_gateway_admin_input,
@@ -262,8 +263,13 @@ async def show_subscription_status(update: Update, context: ContextTypes.DEFAULT
         else:
             expires_at = status.get("expires_at")
             try:
-                expiry_date = datetime.datetime.fromisoformat(str(expires_at)).astimezone(datetime.timezone.utc)
-                remaining_days = max(0, (expiry_date.date() - datetime.datetime.now(datetime.timezone.utc).date()).days)
+                expiry_date = datetime.datetime.fromisoformat(str(expires_at)).astimezone(
+                    datetime.timezone.utc
+                )
+                remaining_days = max(
+                    0,
+                    (expiry_date.date() - datetime.datetime.now(datetime.timezone.utc).date()).days,
+                )
                 expiry = expiry_date.strftime("%Y-%m-%d")
                 duration = f"متبقي {remaining_days} يومًا"
             except (TypeError, ValueError):
@@ -275,7 +281,9 @@ async def show_subscription_status(update: Update, context: ContextTypes.DEFAULT
             f"تاريخ الانتهاء: {expiry}"
         )
     elif state == "expired":
-        text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ⏰ <b>منتهي</b>\nيمكنك التواصل مع الإدارة للتجديد."
+        text = (
+            "📋 <b>حالة اشتراكك</b>\n\nالحالة: ⏰ <b>منتهي</b>\nيمكنك التواصل مع الإدارة للتجديد."
+        )
     elif state in {"revoked", "cancelled"}:
         text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ❌ <b>غير فعال</b>\nيمكنك التواصل مع الإدارة لإعادة التفعيل."
     elif state == "pending":
@@ -286,7 +294,9 @@ async def show_subscription_status(update: Update, context: ContextTypes.DEFAULT
     pending_payment = payment.get("enabled") or state == "pending"
     keyboard_rows = []
     if pending_payment:
-        keyboard_rows.append([InlineKeyboardButton("⏳ قيد المعالجة", callback_data="subscription_pending")])
+        keyboard_rows.append(
+            [InlineKeyboardButton("⏳ قيد المعالجة", callback_data="subscription_pending")]
+        )
     if payment.get("enabled") and str(payment.get("remaining_amount") or "").strip():
         # Details are shown on the dedicated processing screen.
         pass
@@ -296,7 +306,9 @@ async def show_subscription_status(update: Update, context: ContextTypes.DEFAULT
     keyboard_rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="back_to_start")])
     keyboard = InlineKeyboardMarkup(keyboard_rows)
     if update.callback_query:
-        await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+        await update.callback_query.edit_message_text(
+            text, reply_markup=keyboard, parse_mode=ParseMode.HTML
+        )
     else:
         await update.message.reply_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
 
@@ -322,7 +334,9 @@ async def show_subscription_pending(update: Update, context: ContextTypes.DEFAUL
         [[InlineKeyboardButton("🔙 رجوع إلى حالة الاشتراك", callback_data="subscription_status")]]
     )
     if update.callback_query:
-        await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+        await update.callback_query.edit_message_text(
+            text, reply_markup=keyboard, parse_mode=ParseMode.HTML
+        )
     else:
         await update.message.reply_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
 
@@ -486,7 +500,8 @@ async def _handle_broadcast_callback(
         return
 
     if not isinstance(flow, dict):
-        await _safe_query_answer(query,
+        await _safe_query_answer(
+            query,
             "انتهت بيانات هذه العملية. ابدأ بثًا جديدًا من لوحة الأدمن.",
             show_alert=True,
         )
@@ -505,7 +520,8 @@ async def _handle_broadcast_callback(
             )
         except (KeyError, TypeError, ValueError, TelegramError):
             logger.exception("Broadcast test delivery failed for admin_id=%s", user.id)
-            await _safe_query_answer(query,
+            await _safe_query_answer(
+                query,
                 "تعذّر إرسال الاختبار. تأكد من أن البوت يستطيع مراسلتك.",
                 show_alert=True,
             )
@@ -530,7 +546,9 @@ async def _handle_broadcast_callback(
         flow.pop("entities", None)
         context.user_data.pop("broadcast_temp_minutes", None)
         context.user_data["admin_action"] = "broadcast_temp_duration"
-        await _safe_query_answer(query, )
+        await _safe_query_answer(
+            query,
+        )
         await query.edit_message_text(
             "أرسل مدة بقاء الرسالة بالدقائق. المدة المسموحة من 1 إلى 2879 دقيقة.",
             reply_markup=InlineKeyboardMarkup(
@@ -572,7 +590,9 @@ async def _handle_broadcast_callback(
                 [[InlineKeyboardButton("❌ إلغاء ورجوع", callback_data="bcast:cancel")]]
             )
             prompt = "أرسل نص الرسالة الجماعية من جديد."
-        await _safe_query_answer(query, )
+        await _safe_query_answer(
+            query,
+        )
         await query.edit_message_text(prompt, reply_markup=keyboard)
         return
 
@@ -596,11 +616,15 @@ async def _handle_broadcast_callback(
             source_message_id = int(flow["message_id"])
             minutes = int(flow.get("minutes", 0) or 0)
         except (KeyError, TypeError, ValueError):
-            await _safe_query_answer(query, "بيانات المعاينة غير مكتملة. أعد إنشاء البث.", show_alert=True)
+            await _safe_query_answer(
+                query, "بيانات المعاينة غير مكتملة. أعد إنشاء البث.", show_alert=True
+            )
             return
 
         if kind == "temporary" and not 1 <= minutes <= 2879:
-            await _safe_query_answer(query, "مدة الحذف غير صالحة. ارجع وأدخل المدة من جديد.", show_alert=True)
+            await _safe_query_answer(
+                query, "مدة الحذف غير صالحة. ارجع وأدخل المدة من جديد.", show_alert=True
+            )
             return
         if kind == "normal":
             minutes = 0
@@ -682,14 +706,17 @@ async def _safe_query_answer(query, *args, **kwargs):
 async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data or ""
+    if data.startswith("ref:") and await handle_referral_callback(update, context):
+        return
     user = update.effective_user
     chat = getattr(update, "effective_chat", None)
-    private_only = (
-        data.startswith(("meth_", "pay_", "offer_admin", "offer:pay", "adm_", "bcast:"))
-        or data in {"private_sub", "private_channels", "single_private_sub"}
-    )
+    private_only = data.startswith(
+        ("meth_", "pay_", "offer_admin", "offer:pay", "adm_", "bcast:", "ref:")
+    ) or data in {"private_sub", "private_channels", "single_private_sub"}
     if private_only and chat is not None and chat.type != "private":
-        await _safe_query_answer(query, "هذا الإجراء متاح في المحادثة الخاصة مع البوت فقط.", show_alert=True)
+        await _safe_query_answer(
+            query, "هذا الإجراء متاح في المحادثة الخاصة مع البوت فقط.", show_alert=True
+        )
         return
     if not data:
         try:
@@ -725,10 +752,10 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         data == "adm_stats"
         or data.startswith("adm_pay_")
         or data.startswith("bcast:")
-            or data.startswith("adm_pay_ok:")
-            or data.startswith("adm_pay_no:")
-            or data.startswith("adm_pay_accept_")
-        )
+        or data.startswith("adm_pay_ok:")
+        or data.startswith("adm_pay_no:")
+        or data.startswith("adm_pay_accept_")
+    )
 
     if (
         not admin_answers_callback
@@ -737,7 +764,9 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         and not data.startswith("botban:")
     ):
         try:
-            await _safe_query_answer(query, )
+            await _safe_query_answer(
+                query,
+            )
         except BadRequest as exc:
             error_text = str(exc).lower()
             if "query is too old" in error_text or "query id is invalid" in error_text:
@@ -968,8 +997,8 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
         await query.message.edit_reply_markup(reply_markup=keyboard)
-        await _safe_query_answer(query,
-            "تم حظر المستخدم من البوت." if should_ban else "تم رفع الحظر عن المستخدم."
+        await _safe_query_answer(
+            query, "تم حظر المستخدم من البوت." if should_ban else "تم رفع الحظر عن المستخدم."
         )
 
     elif data.startswith("reply_to_"):
@@ -1115,6 +1144,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if user.id in ADMIN_IDS and context.user_data.get("admin_action") == "payment_partial_amounts":
         await handle_partial_payment_acceptance_input(update, context, text)
+        return
+    if user.id in ADMIN_IDS and await handle_referral_admin_input(update, context, text):
         return
 
     if user.id in ADMIN_IDS and await handle_subscription_admin_input(update, context, text):
