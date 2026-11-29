@@ -3,7 +3,7 @@
 import logging
 from urllib.parse import quote
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.error import TelegramError
+from telegram.error import BadRequest, TelegramError
 from config import ADMIN_IDS
 import database as db
 
@@ -48,9 +48,14 @@ async def show_referrals(update, context):
     text, markup = referral_view(update.effective_user.id)
     query = update.callback_query
     if query:
-        await query.edit_message_text(
-            text, reply_markup=markup, parse_mode="HTML", disable_web_page_preview=True
-        )
+        try:
+            await query.edit_message_text(
+                text, reply_markup=markup, parse_mode="HTML", disable_web_page_preview=True
+            )
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+            logger.info("Referral view was already displayed")
     else:
         await update.message.reply_text(
             text, reply_markup=markup, parse_mode="HTML", disable_web_page_preview=True
