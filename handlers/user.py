@@ -250,7 +250,7 @@ async def show_private_sub_menu(update: Update, context: ContextTypes.DEFAULT_TY
 
 
 async def show_subscription_status(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """عرض حالة اشتراك المستخدم وطلب الدفعة الجزئية المعلّق إن وجد."""
+    """عرض الحالة العامة للاشتراك مع رابط منفصل للدفعة قيد المعالجة."""
     user = update.effective_user
     status = db_get_subscription_status(user.id)
     state = str(status.get("status") or "none").lower()
@@ -277,22 +277,48 @@ async def show_subscription_status(update: Update, context: ContextTypes.DEFAULT
         text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ⏰ <b>منتهي</b>\nيمكنك التواصل مع الإدارة للتجديد."
     elif state in {"revoked", "cancelled"}:
         text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ❌ <b>غير فعال</b>\nيمكنك التواصل مع الإدارة لإعادة التفعيل."
+    elif state == "pending":
+        text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ⏳ <b>قيد المعالجة</b>"
     else:
         text = "📋 <b>حالة اشتراكك</b>\n\nالحالة: ❌ <b>غير مشترك</b>"
     payment = status.get("payment_status") or {}
+    pending_payment = payment.get("enabled") or state == "pending"
+    keyboard_rows = []
+    if pending_payment:
+        keyboard_rows.append([InlineKeyboardButton("⏳ قيد المعالجة", callback_data="subscription_pending")])
+    if payment.get("enabled") and str(payment.get("remaining_amount") or "").strip():
+        # Details are shown on the dedicated processing screen.
+        pass
+    note = str(status.get("admin_note") or "").strip()
+    if note and state != "pending":
+        text += f"\n\n📝 <b>ملاحظة من الإدارة:</b>\n{escape(note)}"
+    keyboard_rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="back_to_start")])
+    keyboard = InlineKeyboardMarkup(keyboard_rows)
+    if update.callback_query:
+        await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+    else:
+        await update.message.reply_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+
+
+async def show_subscription_pending(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """واجهة مستقلة لدفعة الاشتراك الجزئية قيد المعالجة."""
+    user = update.effective_user
+    status = db_get_subscription_status(user.id)
+    payment = status.get("payment_status") or {}
+    text = "⏳ <b>قيد المعالجة</b>\n\nطلب اشتراكك قيد استكمال الدفع والمراجعة من الإدارة."
     if payment.get("enabled") and str(payment.get("remaining_amount") or "").strip():
         currency = str(payment.get("currency") or "USD")
         text += (
-            "\n\n⏳ <b>بانتظار إكمال الدفع</b>\n"
+            "\n\n<b>تفاصيل الدفعة</b>\n"
             f"دفعت: <b>{escape(str(payment.get('paid_amount') or '0'))} {escape(currency)}</b>\n"
             f"المبلغ المتبقي: <b>{escape(str(payment.get('remaining_amount')))} {escape(currency)}</b>\n"
             "لإتمام الاشتراك تواصل مع إدارة البوت."
         )
-    note = str(status.get("admin_note") or "").strip()
+    note = str(status.get("admin_note") or payment.get("note") or "").strip()
     if note:
         text += f"\n\n📝 <b>ملاحظة من الإدارة:</b>\n{escape(note)}"
     keyboard = InlineKeyboardMarkup(
-        [[InlineKeyboardButton("🔙 رجوع", callback_data="back_to_start")]]
+        [[InlineKeyboardButton("🔙 رجوع إلى حالة الاشتراك", callback_data="subscription_status")]]
     )
     if update.callback_query:
         await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
@@ -698,9 +724,10 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         data == "adm_stats"
         or data.startswith("adm_pay_")
         or data.startswith("bcast:")
-        or data.startswith("adm_pay_ok:")
-        or data.startswith("adm_pay_no:")
-    )
+            or data.startswith("adm_pay_ok:")
+            or data.startswith("adm_pay_no:")
+            or data.startswith("adm_pay_accept_")
+        )
 
     if (
         not admin_answers_callback
@@ -745,6 +772,9 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif data == "subscription_status":
         await show_subscription_status(update, context)
+
+    elif data == "subscription_pending":
+        await show_subscription_pending(update, context)
 
     elif data == "private_channels":
         await show_single_private_sub(update, context)
