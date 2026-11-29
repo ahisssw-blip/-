@@ -5,6 +5,7 @@ import datetime
 import json
 import logging
 import tempfile
+import os
 from pathlib import Path
 from functools import wraps
 
@@ -45,6 +46,12 @@ async def backup_database(
 ) -> bool:
     snapshot_path = None
     try:
+        if os.environ.get("ENABLE_REMOTE_BACKUP", "0").lower() not in {"1", "true", "yes"}:
+            logger.warning("Remote database backup is disabled by safe default")
+            return False
+        if not BACKUP_CH_ID or BACKUP_CH_ID == CHANNEL_ID:
+            logger.error("Remote backup target is missing or equals a public channel; refusing backup")
+            return False
         if not DB_PATH.exists():
             logger.error("Database backup skipped: database file does not exist")
             return False
