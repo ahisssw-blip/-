@@ -50,7 +50,9 @@ async def backup_database(
             logger.warning("Remote database backup is disabled by safe default")
             return False
         if not BACKUP_CH_ID or BACKUP_CH_ID == CHANNEL_ID:
-            logger.error("Remote backup target is missing or equals a public channel; refusing backup")
+            logger.error(
+                "Remote backup target is missing or equals a public channel; refusing backup"
+            )
             return False
         if not DB_PATH.exists():
             logger.error("Database backup skipped: database file does not exist")
@@ -347,5 +349,7 @@ def build_channels_keyboard(include_back: bool = False) -> InlineKeyboardMarkup:
                 )
             ]
         )
+
+    kbd.append([InlineKeyboardButton("🎁 اشتراك مجاني بالدعوات", callback_data="ref:view")])
 
     return InlineKeyboardMarkup(kbd)
