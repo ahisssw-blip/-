@@ -36,6 +36,7 @@ from handlers.admin import (
     push_admin_view_snapshot,
     payments_view,
     handle_payment_rejection_input,
+    handle_partial_payment_acceptance_input,
     handle_subscription_admin_input,
 )
 from database import db_get_user_for_ban
@@ -1110,6 +1111,10 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if user.id in ADMIN_IDS and context.user_data.get("admin_action") == "payment_rejection_reason":
         await handle_payment_rejection_input(update, context, text)
+        return
+
+    if user.id in ADMIN_IDS and context.user_data.get("admin_action") == "payment_partial_amounts":
+        await handle_partial_payment_acceptance_input(update, context, text)
         return
 
     if user.id in ADMIN_IDS and await handle_subscription_admin_input(update, context, text):
