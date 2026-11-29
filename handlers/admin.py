@@ -49,6 +49,7 @@ from database import (
     db_set_subscription_payment_status,
     db_get_referral_settings,
     db_set_referral_settings,
+    db_change_referral_channel,
     db_list_free_subscription_requests,
     db_list_referrals,
 )
@@ -1504,10 +1505,14 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         if not any(int(item["chat_id"]) == channel_id for item in db_get_linked_channels()):
             await query.answer("القناة غير مسجلة.", show_alert=True)
             return
-        db_set_referral_settings(channel_id=channel_id, actor_id=update.effective_user.id)
-        await query.answer("تم اختيار قناة الدعوات.")
+        change = db_change_referral_channel(channel_id, update.effective_user.id)
+        if change is None:
+            await query.answer("هذه القناة هي القناة الحالية.", show_alert=True)
+            return
+        await query.answer("تم اختيار قناة الدعوات ووضع الإشعارات في قائمة الإرسال.")
         await query.edit_message_text(
-            "تم حفظ قناة الدعوات دون حذف الإحالات السابقة.",
+            "تم حفظ قناة الدعوات دون حذف الإحالات السابقة.\n"
+            f"سيتم إشعار {change['affected_users']} مستخدمًا مرتبطًا بالنظام مرة واحدة.",
             reply_markup=InlineKeyboardMarkup(
                 [[InlineKeyboardButton("🎁 العودة إلى إدارة الدعوات", callback_data="adm_referrals")]]
             ),
