@@ -445,7 +445,7 @@ async def _handle_broadcast_callback(
     data = query.data or ""
 
     if not user or user.id not in ADMIN_IDS:
-        await query.answer("هذا الإجراء مخصص للأدمن فقط.", show_alert=True)
+        await _safe_query_answer(query, "هذا الإجراء مخصص للأدمن فقط.", show_alert=True)
         return
 
     flow = context.user_data.get("broadcast_flow")
@@ -454,12 +454,12 @@ async def _handle_broadcast_callback(
         context.user_data.pop("admin_action", None)
         context.user_data.pop("broadcast_temp_minutes", None)
         context.user_data.pop("broadcast_flow", None)
-        await query.answer("تم إلغاء إعداد البث.")
+        await _safe_query_answer(query, "تم إلغاء إعداد البث.")
         await edit_admin_panel_message(query, user.id)
         return
 
     if not isinstance(flow, dict):
-        await query.answer(
+        await _safe_query_answer(query,
             "انتهت بيانات هذه العملية. ابدأ بثًا جديدًا من لوحة الأدمن.",
             show_alert=True,
         )
@@ -478,32 +478,32 @@ async def _handle_broadcast_callback(
             )
         except (KeyError, TypeError, ValueError, TelegramError):
             logger.exception("Broadcast test delivery failed for admin_id=%s", user.id)
-            await query.answer(
+            await _safe_query_answer(query,
                 "تعذّر إرسال الاختبار. تأكد من أن البوت يستطيع مراسلتك.",
                 show_alert=True,
             )
             return
-        await query.answer("أُرسلت نسخة اختبارية إلى محادثتك مع البوت.")
+        await _safe_query_answer(query, "أُرسلت نسخة اختبارية إلى محادثتك مع البوت.")
         return
 
     if data == "bcast:duration_info":
         if kind != "temporary":
-            await query.answer("هذه رسالة جماعية عادية.")
+            await _safe_query_answer(query, "هذه رسالة جماعية عادية.")
             return
         minutes = int(flow.get("minutes", 0) or 0)
-        await query.answer(f"ستُحذف الرسالة بعد {minutes} دقيقة من وصولها.")
+        await _safe_query_answer(query, f"ستُحذف الرسالة بعد {minutes} دقيقة من وصولها.")
         return
 
     if data == "bcast:back_duration":
         if kind != "temporary":
-            await query.answer("لا توجد مدة لتغييرها.", show_alert=True)
+            await _safe_query_answer(query, "لا توجد مدة لتغييرها.", show_alert=True)
             return
         flow["minutes"] = 0
         flow.pop("message", None)
         flow.pop("entities", None)
         context.user_data.pop("broadcast_temp_minutes", None)
         context.user_data["admin_action"] = "broadcast_temp_duration"
-        await query.answer()
+        await _safe_query_answer(query, )
         await query.edit_message_text(
             "أرسل مدة بقاء الرسالة بالدقائق. المدة المسموحة من 1 إلى 2879 دقيقة.",
             reply_markup=InlineKeyboardMarkup(
@@ -514,7 +514,7 @@ async def _handle_broadcast_callback(
 
     if data == "bcast:edit":
         if kind not in ("normal", "temporary"):
-            await query.answer("بيانات نوع البث غير صالحة.", show_alert=True)
+            await _safe_query_answer(query, "بيانات نوع البث غير صالحة.", show_alert=True)
             return
         flow.pop("message", None)
         flow.pop("entities", None)
@@ -545,23 +545,23 @@ async def _handle_broadcast_callback(
                 [[InlineKeyboardButton("❌ إلغاء ورجوع", callback_data="bcast:cancel")]]
             )
             prompt = "أرسل نص الرسالة الجماعية من جديد."
-        await query.answer()
+        await _safe_query_answer(query, )
         await query.edit_message_text(prompt, reply_markup=keyboard)
         return
 
     if data == "bcast:confirm":
         if kind not in ("normal", "temporary"):
-            await query.answer("بيانات نوع البث غير صالحة.", show_alert=True)
+            await _safe_query_answer(query, "بيانات نوع البث غير صالحة.", show_alert=True)
             return
         message = flow.get("message")
         if not isinstance(message, str) or not message.strip():
-            await query.answer("لا يوجد نص صالح لإرساله.", show_alert=True)
+            await _safe_query_answer(query, "لا يوجد نص صالح لإرساله.", show_alert=True)
             return
         if len(message.encode("utf-16-le")) // 2 > 3900:
-            await query.answer("الرسالة أطول من الحد المسموح.", show_alert=True)
+            await _safe_query_answer(query, "الرسالة أطول من الحد المسموح.", show_alert=True)
             return
         if flow.get("sending"):
-            await query.answer("بدأ إرسال هذه الرسالة بالفعل.")
+            await _safe_query_answer(query, "بدأ إرسال هذه الرسالة بالفعل.")
             return
 
         try:
@@ -569,11 +569,11 @@ async def _handle_broadcast_callback(
             source_message_id = int(flow["message_id"])
             minutes = int(flow.get("minutes", 0) or 0)
         except (KeyError, TypeError, ValueError):
-            await query.answer("بيانات المعاينة غير مكتملة. أعد إنشاء البث.", show_alert=True)
+            await _safe_query_answer(query, "بيانات المعاينة غير مكتملة. أعد إنشاء البث.", show_alert=True)
             return
 
         if kind == "temporary" and not 1 <= minutes <= 2879:
-            await query.answer("مدة الحذف غير صالحة. ارجع وأدخل المدة من جديد.", show_alert=True)
+            await _safe_query_answer(query, "مدة الحذف غير صالحة. ارجع وأدخل المدة من جديد.", show_alert=True)
             return
         if kind == "normal":
             minutes = 0
@@ -592,13 +592,13 @@ async def _handle_broadcast_callback(
         except Exception:
             flow["sending"] = False
             logger.exception("Could not create broadcast record for admin_id=%s", user.id)
-            await query.answer("تعذر بدء البث. لم يتم الإرسال.", show_alert=True)
+            await _safe_query_answer(query, "تعذر بدء البث. لم يتم الإرسال.", show_alert=True)
             return
 
         context.user_data.pop("admin_action", None)
         context.user_data.pop("broadcast_temp_minutes", None)
         context.user_data.pop("broadcast_flow", None)
-        await query.answer("تم التأكيد وبدأ الإرسال.")
+        await _safe_query_answer(query, "تم التأكيد وبدأ الإرسال.")
         try:
             await query.edit_message_reply_markup(reply_markup=None)
         except TelegramError:
@@ -632,7 +632,24 @@ async def _handle_broadcast_callback(
         )
         return
 
-    await query.answer("زر البث غير معروف.", show_alert=True)
+    await _safe_query_answer(query, "زر البث غير معروف.", show_alert=True)
+
+
+async def _safe_query_answer(query, *args, **kwargs):
+    """Acknowledge callbacks while ignoring Telegram expiry/invalid-id races."""
+    try:
+        return await query.answer(*args, **kwargs)
+    except BadRequest as exc:
+        error_text = str(exc).lower()
+        harmless = (
+            "query is too old" in error_text
+            or "query id is invalid" in error_text
+            or "response timeout expired" in error_text
+        )
+        if harmless:
+            logger.info("Ignoring expired or invalid callback query")
+            return None
+        raise
 
 
 async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -645,17 +662,17 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         or data in {"private_sub", "private_channels", "single_private_sub"}
     )
     if private_only and chat is not None and chat.type != "private":
-        await query.answer("هذا الإجراء متاح في المحادثة الخاصة مع البوت فقط.", show_alert=True)
+        await _safe_query_answer(query, "هذا الإجراء متاح في المحادثة الخاصة مع البوت فقط.", show_alert=True)
         return
     if not data:
         try:
-            await query.answer("هذا الزر لا يحتوي على إجراء صالح.", show_alert=True)
+            await _safe_query_answer(query, "هذا الزر لا يحتوي على إجراء صالح.", show_alert=True)
         except BadRequest:
             logger.info("Could not acknowledge callback without data")
         return
     if user is None:
         try:
-            await query.answer("تعذر تحديد المستخدم لهذا الإجراء.", show_alert=True)
+            await _safe_query_answer(query, "تعذر تحديد المستخدم لهذا الإجراء.", show_alert=True)
         except BadRequest:
             logger.info("Could not acknowledge callback without an effective user")
         return
@@ -675,7 +692,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not (user.id in ADMIN_IDS and data.startswith("bcast:")):
         context.user_data.pop("admin_action", None)
     if is_user_banned(user.id):
-        await query.answer("عذراً .. حاول في وقت آخر.", show_alert=True)
+        await _safe_query_answer(query, "عذراً .. حاول في وقت آخر.", show_alert=True)
         return
     admin_answers_callback = user.id in ADMIN_IDS and (
         data == "adm_stats"
@@ -692,7 +709,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         and not data.startswith("botban:")
     ):
         try:
-            await query.answer()
+            await _safe_query_answer(query, )
         except BadRequest as exc:
             error_text = str(exc).lower()
             if "query is too old" in error_text or "query id is invalid" in error_text:
@@ -779,13 +796,13 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif data.startswith("offer_admin:"):
         if user.id not in ADMIN_IDS:
-            await query.answer("هذا الإجراء مخصص للأدمن فقط.", show_alert=True)
+            await _safe_query_answer(query, "هذا الإجراء مخصص للأدمن فقط.", show_alert=True)
             return
         await handle_admin_callback(update, context)
 
     elif data.startswith("bcast:"):
         if user.id not in ADMIN_IDS:
-            await query.answer("هذا الإجراء مخصص للأدمن فقط.", show_alert=True)
+            await _safe_query_answer(query, "هذا الإجراء مخصص للأدمن فقط.", show_alert=True)
             return
         await _handle_broadcast_callback(update, context)
 
@@ -886,7 +903,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith("botban:"):
         if user.id not in ADMIN_IDS:
             logger.warning("Rejected bot-ban callback from user_id=%s", user.id)
-            await query.answer("غير مصرح لك بهذا الإجراء.", show_alert=True)
+            await _safe_query_answer(query, "غير مصرح لك بهذا الإجراء.", show_alert=True)
             return
 
         try:
@@ -895,7 +912,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if target_id <= 0 or action not in ("ban", "unban"):
                 raise ValueError
         except ValueError:
-            await query.answer("بيانات الحظر غير صالحة.", show_alert=True)
+            await _safe_query_answer(query, "بيانات الحظر غير صالحة.", show_alert=True)
             return
 
         should_ban = action == "ban"
@@ -920,7 +937,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
         await query.message.edit_reply_markup(reply_markup=keyboard)
-        await query.answer(
+        await _safe_query_answer(query,
             "تم حظر المستخدم من البوت." if should_ban else "تم رفع الحظر عن المستخدم."
         )
 
