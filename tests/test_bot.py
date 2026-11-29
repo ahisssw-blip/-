@@ -1006,7 +1006,7 @@ class BotIntegrationTests(unittest.TestCase):
         channel_rows = rows[:-3]
         self.assertTrue(all(1 <= len(row) <= 3 for row in channel_rows))
         self.assertTrue(all(len(row) == 3 for row in channel_rows[:-1]))
-        self.assertEqual(rows[-3][0].callback_data, "noop")
+        self.assertEqual(rows[-3][0].callback_data, "subscription_status")
         self.assertEqual(rows[-2][0].callback_data, "private_sub")
         self.assertEqual(rows[-1][0].callback_data, "support")
 
@@ -1461,3 +1461,40 @@ class SettingsValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class SubscriptionFeatureTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory(prefix="subscription-feature-test-")
+        database.close_db()
+        database.DB_PATH = Path(self.temp_dir.name) / "database.db"
+        database.init_db()
+        database.db_upsert_user(FakeUser(4242, "Subscriber", "subscriber"))
+
+    def tearDown(self):
+        database.close_db()
+        self.temp_dir.cleanup()
+
+    def test_partial_payment_status_is_visible_and_audited(self):
+        database.db_set_subscription_payment_status(4242, 777, "10", "5", "USD", "دفعة أولى")
+        status = database.db_get_subscription_status(4242)
+        self.assertEqual(status["status"], "none")
+        self.assertEqual(status["payment_status"]["remaining_amount"], "5")
+        audit = database.get_db().execute(
+            "SELECT action,actor_id FROM admin_audit_log WHERE target_id='4242' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual((audit["action"], audit["actor_id"]), ("subscription_payment_status_updated", 777))
+
+    def test_extend_revoke_and_reactivate_subscription(self):
+        extended = database.db_extend_subscription(4242, 777, 30)
+        self.assertEqual(extended["status"], "active")
+        self.assertFalse(extended["is_permanent"])
+        self.assertTrue(database.db_revoke_subscription(4242, 777, "اختبار"))
+        self.assertEqual(database.db_get_subscription_status(4242)["status"], "revoked")
+        self.assertEqual(database.db_reactivate_subscription(4242, 777)["status"], "active")
+
+    def test_permanent_subscription_requires_no_expiry(self):
+        permanent = database.db_set_subscription_permanent(4242, 777)
+        self.assertEqual(permanent["status"], "active")
+        self.assertEqual(permanent["is_permanent"], 1)
+        self.assertIsNone(permanent["expires_at"])
