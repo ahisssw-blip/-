@@ -37,6 +37,15 @@ from database import (
     db_get_temporary_payment_link_by_hash,
     db_get_variable_payment_details,
     db_set_variable_payment_details,
+    db_list_subscriptions,
+    db_count_subscriptions,
+    db_get_subscription_detail,
+    db_extend_subscription,
+    db_set_subscription_permanent,
+    db_revoke_subscription,
+    db_reactivate_subscription,
+    db_set_subscription_note,
+    db_set_subscription_payment_status,
 )
 from handlers.payment import (
     GATEWAY_NAMES,
@@ -678,6 +687,7 @@ def _admin_section_view(section: str, user_id: int):
             "👥 المستخدمون والدعم",
             "الدعم ومتابعة المستخدمين:",
             [
+                ("👥 إدارة الاشتراكات", "adm_sub:list:active:0"),
                 ("📬 محادثات الدعم", "adm_conversations:0"),
                 ("📥 الرسائل المراقبة", "adm_monitored:0"),
                 ("🔗 رابط الدعم الثابت", "adm_support_link"),
@@ -839,6 +849,130 @@ def payments_view(page: int = 0, status: str = "pending", search: str = ""):
 def pending_payments_view(page: int = 0):
     """Preserve the pending-only view API for existing callers."""
     return payments_view(page=page, status="pending")
+
+
+SUBSCRIPTION_STATUS_LABELS = {
+    "active": "✅ الفعالون",
+    "expired": "⏰ المنتهية",
+    "revoked": "❌ المسحوبة",
+    "cancelled": "🚫 الملغاة",
+    "all": "📋 الكل",
+}
+
+
+def subscriptions_view(page: int = 0, status: str = "active", query: str = ""):
+    page_size = 8
+    if status not in SUBSCRIPTION_STATUS_LABELS:
+        status = "active"
+    total = db_count_subscriptions(status, query)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    page = max(0, min(int(page), total_pages - 1))
+    rows = []
+    cards = []
+    for item in db_list_subscriptions(status, query, page_size, page * page_size):
+        user_id = int(item["user_id"])
+        name = " ".join(x for x in (item["first_name"], item["last_name"]) if x) or "بدون اسم"
+        username = f"@{item['username']}" if item["username"] else "بدون يوزرنيم"
+        expiry = "دائم" if item["is_permanent"] else str(item["expires_at"] or "غير محدد")[:10]
+        cards.append(
+            f"👤 <b>{escape(name)}</b> — {escape(username)}\n"
+            f"ID: <code>{user_id}</code> | الحالة: {escape(str(item['status']))}\n"
+            f"الانتهاء: <b>{escape(expiry)}</b>"
+        )
+        rows.append([InlineKeyboardButton(f"📄 تفاصيل {user_id}", callback_data=f"adm_sub:detail:{user_id}")])
+    text = (
+        f"👥 <b>إدارة الاشتراكات</b>\n\n"
+        f"{SUBSCRIPTION_STATUS_LABELS[status]}: <b>{total}</b>\n"
+        f"الصفحة {page + 1} من {total_pages}\n\n"
+        + ("\n\n──────────────\n\n".join(cards) if cards else "لا توجد نتائج.")
+    )
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_sub:list:{status}:{page - 1}"))
+    if page + 1 < total_pages:
+        nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"adm_sub:list:{status}:{page + 1}"))
+    if nav:
+        rows.append(nav)
+    rows.extend(
+        [
+            [InlineKeyboardButton("✅ الفعالون", callback_data="adm_sub:list:active:0"), InlineKeyboardButton("⏰ المنتهية", callback_data="adm_sub:list:expired:0")],
+            [InlineKeyboardButton("📋 الكل", callback_data="adm_sub:list:all:0"), InlineKeyboardButton("🔎 بحث", callback_data="adm_sub:search")],
+            [InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")],
+        ]
+    )
+    return text, InlineKeyboardMarkup(rows)
+
+
+def subscription_detail_view(user_id: int):
+    item = db_get_subscription_detail(int(user_id))
+    if not item or not item.get("user_id"):
+        return "المستخدم غير موجود في قاعدة البيانات.", InlineKeyboardMarkup([[InlineKeyboardButton("🔙 رجوع", callback_data="adm_sub:list:active:0")]])
+    name = " ".join(x for x in (item.get("first_name"), item.get("last_name")) if x) or "بدون اسم"
+    state = str(item.get("status") or "none")
+    expiry = "دائم" if item.get("is_permanent") else str(item.get("expires_at") or "غير محدد")[:19]
+    text = (
+        f"👤 <b>تفاصيل الاشتراك</b>\n\nالاسم: {escape(name)}\n"
+        f"المستخدم: <code>{int(user_id)}</code>\n"
+        f"الحالة: <b>{escape(state)}</b>\nالانتهاء: <b>{escape(expiry)}</b>\n"
+        f"ملاحظة الإدارة: {escape(str(item.get('admin_note') or 'لا توجد'))}"
+    )
+    payment = item.get("payment_status") or {}
+    if payment.get("enabled"):
+        text += f"\n\nدُفع: {escape(str(payment.get('paid_amount') or '0'))} {escape(str(payment.get('currency') or 'USD'))}\nالمتبقي: {escape(str(payment.get('remaining_amount') or ''))} {escape(str(payment.get('currency') or 'USD'))}\nملاحظة الدفع: {escape(str(payment.get('note') or ''))}"
+    rows = [
+        [InlineKeyboardButton("➕ 7 أيام", callback_data=f"adm_sub:extend:{user_id}:7"), InlineKeyboardButton("➕ شهر", callback_data=f"adm_sub:extend:{user_id}:30")],
+        [InlineKeyboardButton("➕ شهران", callback_data=f"adm_sub:extend:{user_id}:60"), InlineKeyboardButton("➕ 3 أشهر", callback_data=f"adm_sub:extend:{user_id}:90")],
+        [InlineKeyboardButton("➕ مدة مخصصة", callback_data=f"adm_sub:extend_custom:{user_id}"), InlineKeyboardButton("♾ دائم", callback_data=f"adm_sub:permanent:{user_id}")],
+        [InlineKeyboardButton("💰 حالة الدفعة الجزئية", callback_data=f"adm_sub:balance:{user_id}"), InlineKeyboardButton("📝 ملاحظة", callback_data=f"adm_sub:note:{user_id}")],
+    ]
+    if state == "active":
+        rows.append([InlineKeyboardButton("❌ سحب الاشتراك فورًا", callback_data=f"adm_sub:revoke:{user_id}")])
+    else:
+        rows.append([InlineKeyboardButton("🔄 إعادة تفعيل شهر", callback_data=f"adm_sub:reactivate:{user_id}")])
+    rows.append([InlineKeyboardButton("🔙 قائمة الاشتراكات", callback_data="adm_sub:list:active:0")])
+    return text, InlineKeyboardMarkup(rows)
+
+
+async def handle_subscription_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    action = context.user_data.get("admin_action")
+    if not isinstance(action, dict) or action.get("kind") != "subscription":
+        return False
+    actor_id = update.effective_user.id
+    target_id = int(action.get("user_id", 0)) if action.get("user_id") else None
+    try:
+        if action["action"] == "search":
+            query = text.strip()[:100]
+            context.user_data["subscription_search"] = query
+            context.user_data.pop("admin_action", None)
+            view_text, keyboard = subscriptions_view(0, "all", query)
+        elif action["action"] == "extend_custom":
+            days = int(text.strip())
+            db_extend_subscription(target_id, actor_id, days)
+            context.user_data.pop("admin_action", None)
+            view_text, keyboard = subscription_detail_view(target_id)
+        elif action["action"] == "note":
+            db_set_subscription_note(target_id, actor_id, text.strip())
+            context.user_data.pop("admin_action", None)
+            view_text, keyboard = subscription_detail_view(target_id)
+        elif action["action"] == "balance":
+            parts = [part.strip() for part in text.split(";", 3)]
+            if len(parts) < 2 or not parts[1]:
+                raise ValueError("format")
+            db_set_subscription_payment_status(target_id, actor_id, parts[0], parts[1], parts[2] if len(parts) > 2 and parts[2] else "USD", parts[3] if len(parts) > 3 else "")
+            context.user_data.pop("admin_action", None)
+            view_text, keyboard = subscription_detail_view(target_id)
+        elif action["action"] == "revoke_reason":
+            context.user_data["subscription_revoke_reason"] = text.strip()[:1000] or "إجراء إداري"
+            context.user_data.pop("admin_action", None)
+            view_text = "⚠️ <b>تأكيد سحب الاشتراك فورًا</b>\n\nسيُمنع المستخدم من الوصول مباشرة. هل تريد المتابعة؟"
+            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("✅ تأكيد السحب", callback_data=f"adm_sub:revoke_confirm:{target_id}"), InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{target_id}")]])
+        else:
+            return False
+    except (ValueError, TypeError):
+        await update.message.reply_text("القيمة غير صالحة. راجع الصيغة المطلوبة وحاول مجددًا.")
+        return True
+    await update.message.reply_text(view_text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+    return True
 
 
 async def handle_payment_rejection_input(
@@ -1152,6 +1286,76 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         text, keyboard = _admin_section_view(section, update.effective_user.id)
         await query.edit_message_text(text, reply_markup=keyboard)
         return
+    if data.startswith("adm_sub:"):
+        parts = data.split(":")
+        action = parts[1] if len(parts) > 1 else ""
+        actor_id = update.effective_user.id
+        if action == "list" and len(parts) >= 4:
+            status = parts[2]
+            page = int(parts[3])
+            text, keyboard = subscriptions_view(page, status, context.user_data.get("subscription_search", ""))
+            await query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            return
+        if action == "search":
+            context.user_data["admin_action"] = {"kind": "subscription", "action": "search"}
+            await query.edit_message_text("أرسل ID المستخدم أو @username أو الاسم للبحث في الاشتراكات.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data="adm_sub:list:active:0")]]))
+            return
+        if action == "detail" and len(parts) == 3:
+            text, keyboard = subscription_detail_view(int(parts[2]))
+            await query.edit_message_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            return
+        if action == "extend" and len(parts) == 4:
+            try:
+                db_extend_subscription(int(parts[2]), actor_id, int(parts[3]))
+                text, keyboard = subscription_detail_view(int(parts[2]))
+                await query.edit_message_text("✅ تم تمديد الاشتراك.\n\n" + text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            except (ValueError, TypeError) as exc:
+                await query.answer(str(exc), show_alert=True)
+            return
+        if action == "extend_custom" and len(parts) == 3:
+            context.user_data["admin_action"] = {"kind": "subscription", "action": "extend_custom", "user_id": int(parts[2])}
+            await query.edit_message_text("أرسل عدد الأيام رقمياً، من 1 إلى 3650.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            return
+        if action == "permanent" and len(parts) == 3:
+            if actor_id != OWNER_ID:
+                await query.answer("تحويل الاشتراك إلى دائم مخصص للمالك فقط.", show_alert=True)
+                return
+            context.user_data["subscription_permanent_target"] = int(parts[2])
+            await query.edit_message_text("⚠️ هل أنت متأكد من جعل الاشتراك دائمًا؟ لن ينتهي تلقائيًا.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ تأكيد", callback_data=f"adm_sub:permanent_confirm:{parts[2]}"), InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            return
+        if action == "permanent_confirm" and len(parts) == 3:
+            if actor_id != OWNER_ID:
+                await query.answer("هذا الإجراء للمالك فقط.", show_alert=True)
+                return
+            db_set_subscription_permanent(int(parts[2]), actor_id)
+            text, keyboard = subscription_detail_view(int(parts[2]))
+            await query.edit_message_text("✅ تم تحويل الاشتراك إلى دائم.\n\n" + text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            return
+        if action == "reactivate" and len(parts) == 3:
+            db_reactivate_subscription(int(parts[2]), actor_id)
+            text, keyboard = subscription_detail_view(int(parts[2]))
+            await query.edit_message_text("✅ تمت إعادة تفعيل الاشتراك لمدة شهر.\n\n" + text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            return
+        if action == "revoke" and len(parts) == 3:
+            context.user_data["admin_action"] = {"kind": "subscription", "action": "revoke_reason", "user_id": int(parts[2])}
+            await query.edit_message_text("اكتب سبب سحب الاشتراك، ثم ستظهر شاشة تأكيد قبل التنفيذ.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            return
+        if action == "revoke_confirm" and len(parts) == 3:
+            reason = str(context.user_data.pop("subscription_revoke_reason", "إجراء إداري"))
+            if db_revoke_subscription(int(parts[2]), actor_id, reason):
+                text, keyboard = subscription_detail_view(int(parts[2]))
+                await query.edit_message_text("✅ تم سحب الاشتراك فورًا.\n\n" + text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            else:
+                await query.answer("لا يوجد اشتراك فعال لهذا المستخدم.", show_alert=True)
+            return
+        if action == "note" and len(parts) == 3:
+            context.user_data["admin_action"] = {"kind": "subscription", "action": "note", "user_id": int(parts[2])}
+            await query.edit_message_text("أرسل الملاحظة التي ستظهر للمستخدم في حالة اشتراكه.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            return
+        if action == "balance" and len(parts) == 3:
+            context.user_data["admin_action"] = {"kind": "subscription", "action": "balance", "user_id": int(parts[2])}
+            await query.edit_message_text("أرسل بالصيغة:\nالمبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية\nمثال: 10;5;USD;دفعة أولى", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            return
     if data == "adm_support_link":
         bot_user = await context.bot.get_me()
         link = (
