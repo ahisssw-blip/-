@@ -1037,13 +1037,54 @@ class BotIntegrationTests(unittest.TestCase):
             callback_query=FakeQuery(f"adm_pay_ok:{payment_id}:1301:notice"),
         )
         asyncio.run(main.handle_callback(update, context))
+        self.assertEqual(len(bot.sent), 0)
+        choice_buttons = [
+            button
+            for row in update.callback_query.edits[0][1]["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        full_choice = next(button for button in choice_buttons if "adm_pay_accept_full:" in button.callback_data)
+        update.callback_query = FakeQuery(full_choice.callback_data)
+        asyncio.run(main.handle_callback(update, context))
         self.assertEqual(len(bot.sent), 1)
-        self.assertIn("تمت الموافقة على طلب الدفع", update.callback_query.edits[0][0])
+        self.assertIn("الموافقة الكاملة", update.callback_query.edits[0][0])
         replay = FakeQuery(f"adm_pay_ok:{payment_id}:1301:notice")
         update.callback_query = replay
         asyncio.run(main.handle_callback(update, context))
         self.assertEqual(len(bot.sent), 1)
         self.assertIn("هذا الطلب لم يعد معلقًا", replay.edits[0][0])
+
+    def test_partial_acceptance_shows_processing_view_without_activation(self):
+        user = FakeUser(1302, "Partial_User")
+        database.db_upsert_user(user)
+        payment_id, _ = database.db_insert_payment_if_new(user.id, "VIP", "usdt", "partial-approve")
+        bot = FakeBot()
+        context = SimpleNamespace(user_data={}, bot=bot)
+        update = SimpleNamespace(
+            effective_user=FakeUser(777),
+            callback_query=FakeQuery(f"adm_pay_ok:{payment_id}:{user.id}:notice"),
+        )
+        asyncio.run(main.handle_callback(update, context))
+        buttons = [
+            button
+            for row in update.callback_query.edits[0][1]["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        partial_choice = next(button for button in buttons if "adm_pay_accept_partial:" in button.callback_data)
+        update.callback_query = FakeQuery(partial_choice.callback_data)
+        asyncio.run(main.handle_callback(update, context))
+        self.assertEqual(database.db_get_subscription_status(user.id)["status"], "pending")
+        self.assertEqual(len(bot.sent), 1)
+        self.assertIn("قيد المعالجة", bot.sent[0][1]["text"])
+
+        user_update = SimpleNamespace(effective_user=user, callback_query=FakeQuery("subscription_status"))
+        asyncio.run(main.handle_callback(user_update, SimpleNamespace(user_data={}, bot=bot)))
+        self.assertIn("قيد المعالجة", user_update.callback_query.edits[0][0])
+        pending_button = user_update.callback_query.edits[0][1]["reply_markup"].inline_keyboard[0][0]
+        self.assertEqual(pending_button.callback_data, "subscription_pending")
+        user_update.callback_query = FakeQuery("subscription_pending")
+        asyncio.run(main.handle_callback(user_update, SimpleNamespace(user_data={}, bot=bot)))
+        self.assertIn("قيد المعالجة", user_update.callback_query.edits[0][0])
 
     def test_14_support_and_start_callbacks_remain_functional(self):
         context = SimpleNamespace(user_data={}, bot=FakeBot())
