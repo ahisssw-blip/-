@@ -861,6 +861,7 @@ async def handle_payment_rejection_input(
         user_id,
         approved=False,
         reject_reason=reason,
+        actor_id=update.effective_user.id,
     )
     if changed:
         message = (
@@ -2053,6 +2054,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             user_id,
             approved=False,
             reject_reason="لم يتم تحديد سبب إضافي.",
+            actor_id=update.effective_user.id,
         )
         context.user_data.pop("admin_action", None)
         if changed:
@@ -2121,6 +2123,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             payment_id,
             user_id,
             approved=approved,
+            actor_id=update.effective_user.id,
         )
 
         if not changed:
