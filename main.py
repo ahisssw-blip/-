@@ -243,10 +243,12 @@ async def post_init(application):
                 admin_id,
                 exc_info=True,
             )
-    application.create_task(
-        resume_broadcasts(application),
-        name="resume-broadcasts",
-    )
+    if application.job_queue:
+        application.job_queue.run_once(
+            resume_broadcasts_job,
+            when=0,
+            name="resume-broadcasts",
+        )
 
 
 async def track_bot_channel(update, context):
@@ -273,6 +275,10 @@ async def track_bot_channel(update, context):
 
 async def cleanup_spam_trackers_job(context):
     cleanup_spam_trackers()
+
+
+async def resume_broadcasts_job(context):
+    await resume_broadcasts(context.application)
 
 
 def main():
