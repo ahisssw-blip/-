@@ -305,9 +305,10 @@ def build_channels_keyboard(include_back: bool = False) -> InlineKeyboardMarkup:
         if row:
             kbd.append(row)
 
-    # زر عريض للاشتراك بالقنوات الخاصة
-    # زر عريض للفاصل
-    kbd.append([InlineKeyboardButton("👇👇👇👇👇👇👇👇👇", callback_data="noop")])
+    # حالة الاشتراك قبل زر الاشتراك المدفوع
+    kbd.append(
+        [InlineKeyboardButton("📋 حالة اشتراكي", callback_data="subscription_status")]
+    )
 
     # زر الاشتراك بالقنوات الخاصة المدفوعة
     kbd.append(
