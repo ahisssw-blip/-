@@ -10,8 +10,18 @@ import database as db
 logger = logging.getLogger(__name__)
 
 
-def _keyboard(user_id: int, settings: dict, invite: str | None = None):
+REFERRAL_START_PAYLOAD = "free_referrals"
+
+
+def _keyboard(
+    user_id: int,
+    settings: dict,
+    invite: str | None = None,
+    entry_link: str | None = None,
+):
     rows = []
+    if entry_link:
+        rows.append([InlineKeyboardButton("🔗 رابط الاشتراك المجاني", url=entry_link)])
     if invite:
         share_url = "https://t.me/share/url?url=" + quote(invite, safe="")
         rows.append([InlineKeyboardButton("📤 مشاركة رابط الدعوة", url=share_url)])
@@ -19,19 +29,19 @@ def _keyboard(user_id: int, settings: dict, invite: str | None = None):
         [InlineKeyboardButton("🔗 إنشاء/تحديث الرابط", callback_data="ref:create")],
         [InlineKeyboardButton("🎁 طلب اشتراك مجاني", callback_data="ref:request")],
         [InlineKeyboardButton("🔄 تحديث", callback_data="ref:view")],
-        [InlineKeyboardButton("🔙 رجوع", callback_data="main_menu")],
+        [InlineKeyboardButton("✖️ إغلاق", callback_data="ref:close")],
     ]
     return InlineKeyboardMarkup(rows)
 
 
-def referral_view(user_id: int):
+def referral_view(user_id: int, entry_link: str | None = None):
     settings = db.db_get_referral_settings()
     stats = db.db_referral_stats(user_id)
     enabled = bool(settings["enabled"] and settings["channel_id"])
     text = "🎁 <b>اشتراك مجاني بالدعوات</b>\n\n"
     if not enabled:
         return text + "النظام غير متاح حاليًا. سيظهر الرابط بعد تفعيله من الإدارة.", _keyboard(
-            user_id, settings
+            user_id, settings, entry_link=entry_link
         )
     required = int(settings["points_required"])
     text += (
@@ -41,11 +51,23 @@ def referral_view(user_id: int):
         "لا تُحتسب الدعوة إلا بعد قبول طلب الانضمام وبقاء العضو في القناة."
     )
     invite = db.db_get_user_invite_link(user_id, int(settings["channel_id"]))
-    return text, _keyboard(user_id, settings, invite["invite_link"] if invite else None)
+    return text, _keyboard(
+        user_id,
+        settings,
+        invite["invite_link"] if invite else None,
+        entry_link,
+    )
 
 
 async def show_referrals(update, context):
-    text, markup = referral_view(update.effective_user.id)
+    entry_link = None
+    try:
+        bot_user = await context.bot.get_me()
+        if bot_user.username:
+            entry_link = f"https://t.me/{bot_user.username}?start={REFERRAL_START_PAYLOAD}"
+    except TelegramError:
+        logger.warning("Could not build referral entry link")
+    text, markup = referral_view(update.effective_user.id, entry_link)
     query = update.callback_query
     if query:
         try:
@@ -171,6 +193,13 @@ async def handle_referral_callback(update, context) -> bool:
         return False
     if data == "ref:view":
         await show_referrals(update, context)
+        return True
+    if data == "ref:close":
+        try:
+            await query.edit_message_text("تم إغلاق واجهة الاشتراك المجاني بالدعوات.")
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
         return True
     if data == "ref:create":
         await create_invite(update, context)
