@@ -965,6 +965,8 @@ async def handle_subscription_admin_input(update: Update, context: ContextTypes.
     try:
         if action["action"] == "search":
             query = text.strip()[:100]
+            if query.startswith("@"):
+                query = query[1:].strip()
             context.user_data["subscription_search"] = query
             context.user_data.pop("admin_action", None)
             view_text, keyboard = subscriptions_view(0, "all", query)
@@ -1327,6 +1329,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             await _safe_edit_subscription_message(query, text, keyboard)
             return
         if action == "search":
+            context.user_data.pop("subscription_search", None)
             context.user_data["admin_action"] = {"kind": "subscription", "action": "search"}
             await query.edit_message_text("أرسل ID المستخدم أو @username أو الاسم للبحث في الاشتراكات.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data="adm_sub:list:active:0")]]))
             return
