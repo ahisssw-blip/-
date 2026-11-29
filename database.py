@@ -1328,7 +1328,7 @@ def db_decide_payment(
                 if acceptance_type == "partial":
                     conn.execute("UPDATE users SET sub_status='pending',sub_type='VIP' WHERE user_id=?", (user_id,))
                     conn.execute(
-                        "UPDATE subscriptions SET status='pending',is_permanent=0,expires_at=NULL,admin_note='قيد إكمال الدفع',updated_by=?,updated_at=? WHERE user_id=?",
+                        "UPDATE subscriptions SET status='pending',is_permanent=0,expires_at=NULL,admin_note='سيتم تفعيل الاشتراك بعد إكمال الدفع، لمزيد من التفاصيل تواصل مع الادارة.',updated_by=?,updated_at=? WHERE user_id=?",
                         (actor_id, now, int(user_id)),
                     )
                     conn.execute(
@@ -4117,7 +4117,7 @@ def db_revoke_subscription(user_id: int, actor_id: int, reason: str = "") -> boo
 
 
 def db_reactivate_subscription(user_id: int, actor_id: int, days: int = 30) -> dict[str, Any]:
-    return db_extend_subscription(user_id, actor_id, days, "إعادة تفعيل من لوحة الإدارة")
+    return db_extend_subscription(user_id, actor_id, days, "تواصل مع الإدارة.")
 
 
 def db_set_subscription_note(user_id: int, actor_id: int, note: str) -> None:
