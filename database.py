@@ -96,6 +96,34 @@ def init_db() -> None:
                 sub_type TEXT DEFAULT '',
                 is_blocked INTEGER DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS subscriptions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                plan TEXT NOT NULL DEFAULT 'VIP',
+                status TEXT NOT NULL DEFAULT 'active',
+                starts_at TEXT,
+                expires_at TEXT,
+                is_permanent INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'admin',
+                created_by INTEGER,
+                updated_by INTEGER,
+                cancelled_by INTEGER,
+                cancelled_at TEXT,
+                cancel_reason TEXT NOT NULL DEFAULT '',
+                admin_note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS subscription_payment_status (
+                user_id INTEGER PRIMARY KEY,
+                paid_amount TEXT NOT NULL DEFAULT '',
+                remaining_amount TEXT NOT NULL DEFAULT '',
+                currency TEXT NOT NULL DEFAULT 'USD',
+                note TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 0,
+                updated_by INTEGER,
+                updated_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS payments (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER,
@@ -469,6 +497,15 @@ def init_db() -> None:
                 (int(current_max) + 1, old_link["token_hash"]),
             )
         now_text = _payment_utc_now().isoformat()
+        conn.execute(
+            """INSERT INTO subscriptions
+               (user_id,plan,status,is_permanent,source,created_by,updated_by,created_at,updated_at)
+               SELECT u.user_id,COALESCE(NULLIF(u.sub_type,''),'VIP'),'active',1,'legacy',NULL,NULL,?,?
+               FROM users u
+               WHERE lower(COALESCE(u.sub_status,''))='active'
+                 AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id=u.user_id)""",
+            (now_text, now_text),
+        )
         for legacy in conn.execute(
             "SELECT * FROM temporary_payment_links ORDER BY created_at, link_seq"
         ):
@@ -588,6 +625,8 @@ def init_db() -> None:
         ):
             _ensure_column(conn, "broadcast_log", column, declaration)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_status ON subscriptions(status, expires_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id, id DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_pay_code ON payments(pay_code)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payment_transactions_source ON payment_transactions(source_type, source_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC)")
@@ -1277,6 +1316,13 @@ def db_decide_payment(
                 conn.execute(
                     "UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?",
                     (user_id,),
+                )
+                conn.execute(
+                    """INSERT INTO subscriptions
+                       (user_id,plan,status,is_permanent,source,created_at,updated_at)
+                       SELECT ?, 'VIP', 'active', 1, 'payment', ?, ?
+                       WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id=?)""",
+                    (int(user_id), now, now, int(user_id)),
                 )
             if changed:
                 link = conn.execute(
@@ -3717,6 +3763,13 @@ def db_decide_offer_payment(payment_id: int, approved: bool, reject_reason: str 
                     "UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?",
                     (int(payment["user_id"]),),
                 )
+                conn.execute(
+                    """INSERT INTO subscriptions
+                       (user_id,plan,status,is_permanent,source,created_at,updated_at)
+                       SELECT ?, 'VIP', 'active', 1, 'offer_payment', ?, ?
+                       WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id=?)""",
+                    (int(payment["user_id"]), now, now, int(payment["user_id"])),
+                )
             conn.commit()
             return True
         except Exception:
@@ -3868,3 +3921,192 @@ def _expire_offer_records_locked(conn: sqlite3.Connection, offer_id: int | None 
             [(claim_id,) for claim_id in claims],
         )
     conn.commit()
+
+# --- Subscription administration and user-facing status -----------------
+
+def _subscription_now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _subscription_row_locked(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
+    now = _subscription_now().isoformat()
+    row = conn.execute(
+        "SELECT s.*,u.username,u.first_name,u.last_name FROM subscriptions s "
+        "LEFT JOIN users u ON u.user_id=s.user_id WHERE s.user_id=? "
+        "ORDER BY s.id DESC LIMIT 1",
+        (int(user_id),),
+    ).fetchone()
+    if row and row["status"] == "active" and not row["is_permanent"] and row["expires_at"] and row["expires_at"] <= now:
+        conn.execute("UPDATE subscriptions SET status='expired',updated_at=? WHERE id=?", (now, row["id"]))
+        conn.execute("UPDATE users SET sub_status='expired' WHERE user_id=?", (int(user_id),))
+        row = conn.execute(
+            "SELECT s.*,u.username,u.first_name,u.last_name FROM subscriptions s LEFT JOIN users u ON u.user_id=s.user_id WHERE s.id=?",
+            (row["id"],),
+        ).fetchone()
+    return row
+
+
+def db_get_subscription_status(user_id: int) -> dict[str, Any]:
+    with db_lock:
+        conn = get_db()
+        row = _subscription_row_locked(conn, int(user_id))
+        balance = conn.execute("SELECT * FROM subscription_payment_status WHERE user_id=?", (int(user_id),)).fetchone()
+        user = conn.execute("SELECT sub_status,sub_type FROM users WHERE user_id=?", (int(user_id),)).fetchone()
+        result = dict(row) if row else {"user_id": int(user_id), "status": "none", "plan": "VIP", "is_permanent": 0}
+        if not row and user and str(user["sub_status"]).lower() == "active":
+            result.update({"user_id": int(user_id), "plan": user["sub_type"] or "VIP", "status": "active", "is_permanent": 1, "source": "legacy"})
+        result["payment_status"] = dict(balance) if balance else None
+        conn.commit()
+        return result
+
+
+def db_list_subscriptions(status: str = "active", query: str = "", limit: int = 10, offset: int = 0) -> list[sqlite3.Row]:
+    allowed = {"active", "expired", "revoked", "cancelled", "all"}
+    if status not in allowed:
+        raise ValueError("Unsupported subscription status")
+    now = _subscription_now().isoformat()
+    with db_lock:
+        conn = get_db()
+        conn.execute("UPDATE subscriptions SET status='expired',updated_at=? WHERE status='active' AND is_permanent=0 AND expires_at<=?", (now, now))
+        conn.execute("UPDATE users SET sub_status='expired' WHERE user_id IN (SELECT user_id FROM subscriptions WHERE status='expired') AND lower(sub_status)='active'")
+        conn.commit()
+        term = f"%{str(query or '').strip()[:100]}%"
+        return conn.execute(
+            "SELECT s.*,u.username,u.first_name,u.last_name,ps.paid_amount,ps.remaining_amount,ps.currency,ps.note AS payment_note "
+            "FROM subscriptions s LEFT JOIN users u ON u.user_id=s.user_id LEFT JOIN subscription_payment_status ps ON ps.user_id=s.user_id "
+            "WHERE (?='all' OR s.status=?) AND (?='' OR CAST(s.user_id AS TEXT) LIKE ? OR COALESCE(u.username,'') LIKE ? OR COALESCE(u.first_name,'') LIKE ? OR COALESCE(u.last_name,'') LIKE ?) "
+            "ORDER BY CASE WHEN s.status='active' THEN 0 ELSE 1 END,s.expires_at IS NULL,s.expires_at,s.id DESC LIMIT ? OFFSET?",
+            (status, status, str(query or '').strip(), term, term, term, term, max(1, min(int(limit), 50)), max(0, int(offset))),
+        ).fetchall()
+
+
+def db_count_subscriptions(status: str = "active", query: str = "") -> int:
+    allowed = {"active", "expired", "revoked", "cancelled", "all"}
+    if status not in allowed:
+        raise ValueError("Unsupported subscription status")
+    term = str(query or "").strip()[:100]
+    pattern = f"%{term}%"
+    with db_lock:
+        now = _subscription_now().isoformat()
+        conn = get_db()
+        conn.execute("UPDATE subscriptions SET status='expired',updated_at=? WHERE status='active' AND is_permanent=0 AND expires_at<=?", (now, now))
+        conn.commit()
+        return int(
+            conn
+            .execute(
+                "SELECT COUNT(*) FROM subscriptions s LEFT JOIN users u ON u.user_id=s.user_id "
+                "WHERE (?='all' OR s.status=?) AND (?='' OR CAST(s.user_id AS TEXT) LIKE ? OR COALESCE(u.username,'') LIKE ? OR COALESCE(u.first_name,'') LIKE ? OR COALESCE(u.last_name,'') LIKE ?)",
+                (status, status, term, pattern, pattern, pattern, pattern),
+            )
+            .fetchone()[0]
+        )
+
+
+def db_get_subscription_detail(user_id: int) -> dict[str, Any]:
+    with db_lock:
+        conn = get_db()
+        row = _subscription_row_locked(conn, int(user_id))
+        balance = conn.execute("SELECT * FROM subscription_payment_status WHERE user_id=?", (int(user_id),)).fetchone()
+        user = conn.execute("SELECT * FROM users WHERE user_id=?", (int(user_id),)).fetchone()
+        result = dict(row) if row else {}
+        if user:
+            result.setdefault("user_id", int(user_id))
+            result.setdefault("username", user["username"])
+            result.setdefault("first_name", user["first_name"])
+            result.setdefault("last_name", user["last_name"])
+        result["payment_status"] = dict(balance) if balance else None
+        conn.commit()
+        return result
+
+
+def db_extend_subscription(user_id: int, actor_id: int, days: int, note: str = "") -> dict[str, Any]:
+    if not 1 <= int(days) <= 3650:
+        raise ValueError("Subscription extension must be between 1 and 3650 days")
+    now = _subscription_now()
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        row = _subscription_row_locked(conn, int(user_id))
+        if row and int(row["is_permanent"]):
+            raise ValueError("Permanent subscriptions cannot be extended")
+        start = now
+        if row and row["status"] == "active" and row["expires_at"]:
+            try:
+                start = max(now, datetime.datetime.fromisoformat(row["expires_at"]))
+            except ValueError:
+                start = now
+        expires = start + datetime.timedelta(days=int(days))
+        timestamp = now.isoformat()
+        if row:
+            conn.execute("UPDATE subscriptions SET status='active',starts_at=COALESCE(starts_at,?),expires_at=?,updated_by=?,updated_at=?,admin_note=? WHERE id=?", (now.isoformat(), expires.isoformat(), int(actor_id), timestamp, note[:1000], int(row["id"])))
+        else:
+            conn.execute("INSERT INTO subscriptions(user_id,plan,status,starts_at,expires_at,source,created_by,updated_by,admin_note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (int(user_id), "VIP", "active", now.isoformat(), expires.isoformat(), "admin", int(actor_id), int(actor_id), note[:1000], timestamp, timestamp))
+        conn.execute("UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (int(user_id),))
+        db_record_admin_audit_locked(conn, int(actor_id), "subscription_extended", "user", user_id, {"days": int(days), "expires_at": expires.isoformat()})
+        conn.commit()
+        return db_get_subscription_detail(int(user_id))
+
+
+def db_set_subscription_permanent(user_id: int, actor_id: int, note: str = "") -> dict[str, Any]:
+    now = _subscription_now().isoformat()
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        row = _subscription_row_locked(conn, int(user_id))
+        if row:
+            conn.execute("UPDATE subscriptions SET status='active',is_permanent=1,expires_at=NULL,updated_by=?,updated_at=?,admin_note=? WHERE id=?", (int(actor_id), now, note[:1000], int(row["id"])))
+        else:
+            conn.execute("INSERT INTO subscriptions(user_id,plan,status,is_permanent,source,created_by,updated_by,admin_note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)", (int(user_id), "VIP", "active", 1, "admin", int(actor_id), int(actor_id), note[:1000], now, now))
+        conn.execute("UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (int(user_id),))
+        db_record_admin_audit_locked(conn, int(actor_id), "subscription_made_permanent", "user", user_id)
+        conn.commit()
+        return db_get_subscription_detail(int(user_id))
+
+
+def db_revoke_subscription(user_id: int, actor_id: int, reason: str = "") -> bool:
+    now = _subscription_now().isoformat()
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        row = _subscription_row_locked(conn, int(user_id))
+        if not row and not conn.execute("SELECT 1 FROM users WHERE user_id=? AND lower(sub_status)='active'", (int(user_id),)).fetchone():
+            conn.rollback()
+            return False
+        if row:
+            conn.execute("UPDATE subscriptions SET status='revoked',is_permanent=0,cancelled_by=?,cancelled_at=?,cancel_reason=?,updated_by=?,updated_at=? WHERE id=?", (int(actor_id), now, reason[:1000], int(actor_id), now, int(row["id"])))
+        else:
+            conn.execute("INSERT INTO subscriptions(user_id,plan,status,source,cancelled_by,cancelled_at,cancel_reason,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)", (int(user_id), "VIP", "revoked", "legacy", int(actor_id), now, reason[:1000], int(actor_id), now, now))
+        conn.execute("UPDATE users SET sub_status='revoked',sub_type='VIP' WHERE user_id=?", (int(user_id),))
+        db_record_admin_audit_locked(conn, int(actor_id), "subscription_revoked", "user", user_id, {"reason": reason[:1000]})
+        conn.commit()
+        return True
+
+
+def db_reactivate_subscription(user_id: int, actor_id: int, days: int = 30) -> dict[str, Any]:
+    return db_extend_subscription(user_id, actor_id, days, "إعادة تفعيل من لوحة الإدارة")
+
+
+def db_set_subscription_note(user_id: int, actor_id: int, note: str) -> None:
+    with db_lock:
+        conn = get_db()
+        row = _subscription_row_locked(conn, int(user_id))
+        now = _subscription_now().isoformat()
+        if row:
+            conn.execute("UPDATE subscriptions SET admin_note=?,updated_by=?,updated_at=? WHERE id=?", (note[:1000], int(actor_id), now, int(row["id"])))
+        else:
+            conn.execute("INSERT INTO subscriptions(user_id,plan,status,source,admin_note,created_by,updated_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)", (int(user_id), "VIP", "none", "admin", note[:1000], int(actor_id), int(actor_id), now, now))
+        db_record_admin_audit_locked(conn, int(actor_id), "admin_note_updated", "user", user_id)
+        conn.commit()
+
+
+def db_set_subscription_payment_status(user_id: int, actor_id: int, paid_amount: str, remaining_amount: str, currency: str = "USD", note: str = "") -> None:
+    if len(paid_amount.strip()) > 40 or len(remaining_amount.strip()) > 40 or len(note) > 1000 or len(currency.strip()) > 12:
+        raise ValueError("Payment status value is too long")
+    now = _subscription_now().isoformat()
+    remaining_value = remaining_amount.strip()
+    enabled = int(bool(remaining_value and remaining_value not in {"0", "0.0", "0.00"}))
+    with db_lock:
+        conn = get_db()
+        conn.execute("INSERT INTO subscription_payment_status(user_id,paid_amount,remaining_amount,currency,note,enabled,updated_by,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET paid_amount=excluded.paid_amount,remaining_amount=excluded.remaining_amount,currency=excluded.currency,note=excluded.note,enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=excluded.updated_at", (int(user_id), paid_amount.strip(), remaining_value, currency.strip() or "USD", note[:1000], enabled, int(actor_id), now))
+        db_record_admin_audit_locked(conn, int(actor_id), "subscription_payment_status_updated", "user", user_id, {"paid_amount": paid_amount.strip(), "remaining_amount": remaining_amount.strip(), "currency": currency.strip() or "USD"})
+        conn.commit()
