@@ -950,6 +950,11 @@ async def _safe_edit_subscription_message(query, text, reply_markup=None):
     return True
 
 
+def _reset_subscription_navigation(context) -> None:
+    """Discard stale snapshots after a subscription screen is rebuilt."""
+    context.user_data.pop("admin_navigation_stack", None)
+
+
 async def handle_subscription_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
     action = context.user_data.get("admin_action")
     if not isinstance(action, dict) or action.get("kind") != "subscription":
@@ -988,6 +993,7 @@ async def handle_subscription_admin_input(update: Update, context: ContextTypes.
     except (ValueError, TypeError):
         await update.message.reply_text("القيمة غير صالحة. راجع الصيغة المطلوبة وحاول مجددًا.")
         return True
+    _reset_subscription_navigation(context)
     await update.message.reply_text(view_text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
     return True
 
@@ -1325,6 +1331,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             try:
                 db_extend_subscription(int(parts[2]), actor_id, int(parts[3]))
                 text, keyboard = subscription_detail_view(int(parts[2]))
+                _reset_subscription_navigation(context)
                 await _safe_edit_subscription_message(query, "✅ تم تمديد الاشتراك.\n\n" + text, keyboard)
             except (ValueError, TypeError) as exc:
                 await query.answer(str(exc), show_alert=True)
@@ -1346,11 +1353,13 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 return
             db_set_subscription_permanent(int(parts[2]), actor_id)
             text, keyboard = subscription_detail_view(int(parts[2]))
+            _reset_subscription_navigation(context)
             await _safe_edit_subscription_message(query, "✅ تم تحويل الاشتراك إلى دائم.\n\n" + text, keyboard)
             return
         if action == "reactivate" and len(parts) == 3:
             db_reactivate_subscription(int(parts[2]), actor_id)
             text, keyboard = subscription_detail_view(int(parts[2]))
+            _reset_subscription_navigation(context)
             await _safe_edit_subscription_message(query, "✅ تمت إعادة تفعيل الاشتراك لمدة شهر.\n\n" + text, keyboard)
             return
         if action == "revoke" and len(parts) == 3:
@@ -1361,6 +1370,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             reason = str(context.user_data.pop("subscription_revoke_reason", "إجراء إداري"))
             if db_revoke_subscription(int(parts[2]), actor_id, reason):
                 text, keyboard = subscription_detail_view(int(parts[2]))
+                _reset_subscription_navigation(context)
                 await _safe_edit_subscription_message(query, "✅ تم سحب الاشتراك فورًا.\n\n" + text, keyboard)
             else:
                 await query.answer("لا يوجد اشتراك فعال لهذا المستخدم.", show_alert=True)
