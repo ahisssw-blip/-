@@ -47,6 +47,10 @@ from database import (
     db_reactivate_subscription,
     db_set_subscription_note,
     db_set_subscription_payment_status,
+    db_get_referral_settings,
+    db_set_referral_settings,
+    db_list_free_subscription_requests,
+    db_list_referrals,
 )
 from handlers.payment import (
     GATEWAY_NAMES,
@@ -665,6 +669,7 @@ def _admin_home_view(user_id: int):
         [InlineKeyboardButton("👥 المستخدمون والدعم", callback_data="adm_section:users")],
         [InlineKeyboardButton("💳 المدفوعات", callback_data="adm_section:payments")],
         [offer_admin_button()],
+        [InlineKeyboardButton("🎁 إدارة نظام الدعوات", callback_data="adm_referrals")],
         [InlineKeyboardButton("📣 الإذاعة", callback_data="adm_section:broadcast")],
         [InlineKeyboardButton("⚙️ إعدادات البوت", callback_data="adm_section:settings")],
         [InlineKeyboardButton("🧰 أدوات الإدارة", callback_data="adm_section:tools")],
@@ -880,7 +885,13 @@ def subscriptions_view(page: int = 0, status: str = "active", query: str = ""):
             f"ID: <code>{user_id}</code> | الحالة: {escape(str(item['status']))}\n"
             f"الانتهاء: <b>{escape(expiry)}</b>"
         )
-        rows.append([InlineKeyboardButton(f"📄 تفاصيل {user_id}", callback_data=f"adm_sub:detail:{user_id}")])
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    f"📄 تفاصيل {user_id}", callback_data=f"adm_sub:detail:{user_id}"
+                )
+            ]
+        )
     text = (
         f"👥 <b>إدارة الاشتراكات</b>\n\n"
         f"{SUBSCRIPTION_STATUS_LABELS[status]}: <b>{total}</b>\n"
@@ -889,15 +900,25 @@ def subscriptions_view(page: int = 0, status: str = "active", query: str = ""):
     )
     nav = []
     if page > 0:
-        nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_sub:list:{status}:{page - 1}"))
+        nav.append(
+            InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_sub:list:{status}:{page - 1}")
+        )
     if page + 1 < total_pages:
-        nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"adm_sub:list:{status}:{page + 1}"))
+        nav.append(
+            InlineKeyboardButton("التالي ➡️", callback_data=f"adm_sub:list:{status}:{page + 1}")
+        )
     if nav:
         rows.append(nav)
     rows.extend(
         [
-            [InlineKeyboardButton("✅ الفعالون", callback_data="adm_sub:list:active:0"), InlineKeyboardButton("⏰ المنتهية", callback_data="adm_sub:list:expired:0")],
-            [InlineKeyboardButton("📋 الكل", callback_data="adm_sub:list:all:0"), InlineKeyboardButton("🔎 بحث", callback_data="adm_sub:search")],
+            [
+                InlineKeyboardButton("✅ الفعالون", callback_data="adm_sub:list:active:0"),
+                InlineKeyboardButton("⏰ المنتهية", callback_data="adm_sub:list:expired:0"),
+            ],
+            [
+                InlineKeyboardButton("📋 الكل", callback_data="adm_sub:list:all:0"),
+                InlineKeyboardButton("🔎 بحث", callback_data="adm_sub:search"),
+            ],
             [InlineKeyboardButton("🧹 مسح البحث", callback_data="adm_sub:clear_search")],
             [InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")],
         ]
@@ -908,7 +929,9 @@ def subscriptions_view(page: int = 0, status: str = "active", query: str = ""):
 def subscription_detail_view(user_id: int):
     item = db_get_subscription_detail(int(user_id))
     if not item or not item.get("user_id"):
-        return "المستخدم غير موجود في قاعدة البيانات.", InlineKeyboardMarkup([[InlineKeyboardButton("🔙 رجوع", callback_data="adm_sub:list:active:0")]])
+        return "المستخدم غير موجود في قاعدة البيانات.", InlineKeyboardMarkup(
+            [[InlineKeyboardButton("🔙 رجوع", callback_data="adm_sub:list:active:0")]]
+        )
     name = " ".join(x for x in (item.get("first_name"), item.get("last_name")) if x) or "بدون اسم"
     state = str(item.get("status") or "none")
     expiry = "دائم" if item.get("is_permanent") else str(item.get("expires_at") or "غير محدد")[:19]
@@ -922,16 +945,44 @@ def subscription_detail_view(user_id: int):
     if payment.get("enabled"):
         text += f"\n\nدُفع: {escape(str(payment.get('paid_amount') or '0'))} {escape(str(payment.get('currency') or 'USD'))}\nالمتبقي: {escape(str(payment.get('remaining_amount') or ''))} {escape(str(payment.get('currency') or 'USD'))}\nملاحظة الدفع: {escape(str(payment.get('note') or ''))}"
     rows = [
-        [InlineKeyboardButton("➕ 7 أيام", callback_data=f"adm_sub:extend:{user_id}:7"), InlineKeyboardButton("➕ شهر", callback_data=f"adm_sub:extend:{user_id}:30")],
-        [InlineKeyboardButton("➕ شهران", callback_data=f"adm_sub:extend:{user_id}:60"), InlineKeyboardButton("➕ 3 أشهر", callback_data=f"adm_sub:extend:{user_id}:90")],
-        [InlineKeyboardButton("➕ مدة مخصصة", callback_data=f"adm_sub:extend_custom:{user_id}"), InlineKeyboardButton("♾ دائم", callback_data=f"adm_sub:permanent:{user_id}")],
-        [InlineKeyboardButton("💰 حالة الدفعة الجزئية", callback_data=f"adm_sub:balance:{user_id}"), InlineKeyboardButton("📝 ملاحظة", callback_data=f"adm_sub:note:{user_id}")],
+        [
+            InlineKeyboardButton("➕ 7 أيام", callback_data=f"adm_sub:extend:{user_id}:7"),
+            InlineKeyboardButton("➕ شهر", callback_data=f"adm_sub:extend:{user_id}:30"),
+        ],
+        [
+            InlineKeyboardButton("➕ شهران", callback_data=f"adm_sub:extend:{user_id}:60"),
+            InlineKeyboardButton("➕ 3 أشهر", callback_data=f"adm_sub:extend:{user_id}:90"),
+        ],
+        [
+            InlineKeyboardButton("➕ مدة مخصصة", callback_data=f"adm_sub:extend_custom:{user_id}"),
+            InlineKeyboardButton("♾ دائم", callback_data=f"adm_sub:permanent:{user_id}"),
+        ],
+        [
+            InlineKeyboardButton(
+                "💰 حالة الدفعة الجزئية", callback_data=f"adm_sub:balance:{user_id}"
+            ),
+            InlineKeyboardButton("📝 ملاحظة", callback_data=f"adm_sub:note:{user_id}"),
+        ],
     ]
     if state == "active":
-        rows.append([InlineKeyboardButton("❌ سحب الاشتراك فورًا", callback_data=f"adm_sub:revoke:{user_id}")])
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "❌ سحب الاشتراك فورًا", callback_data=f"adm_sub:revoke:{user_id}"
+                )
+            ]
+        )
     else:
-        rows.append([InlineKeyboardButton("🔄 إعادة تفعيل شهر", callback_data=f"adm_sub:reactivate:{user_id}")])
-    rows.append([InlineKeyboardButton("🔙 قائمة الاشتراكات", callback_data="adm_sub:list:active:0")])
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "🔄 إعادة تفعيل شهر", callback_data=f"adm_sub:reactivate:{user_id}"
+                )
+            ]
+        )
+    rows.append(
+        [InlineKeyboardButton("🔙 قائمة الاشتراكات", callback_data="adm_sub:list:active:0")]
+    )
     return text, InlineKeyboardMarkup(rows)
 
 
@@ -945,7 +996,11 @@ async def _safe_edit_subscription_message(query, text, reply_markup=None):
         )
     except BadRequest as exc:
         message = str(exc).lower()
-        if "message is not modified" in message or "query is too old" in message or "query id is invalid" in message:
+        if (
+            "message is not modified" in message
+            or "query is too old" in message
+            or "query id is invalid" in message
+        ):
             logger.info("Ignored harmless subscription callback update: %s", type(exc).__name__)
             return False
         raise
@@ -957,7 +1012,9 @@ def _reset_subscription_navigation(context) -> None:
     context.user_data.pop("admin_navigation_stack", None)
 
 
-async def handle_subscription_admin_input(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+async def handle_subscription_admin_input(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, text: str
+) -> bool:
     action = context.user_data.get("admin_action")
     if not isinstance(action, dict) or action.get("kind") != "subscription":
         return False
@@ -984,14 +1041,30 @@ async def handle_subscription_admin_input(update: Update, context: ContextTypes.
             parts = [part.strip() for part in text.split(";", 3)]
             if len(parts) < 2 or not parts[1]:
                 raise ValueError("format")
-            db_set_subscription_payment_status(target_id, actor_id, parts[0], parts[1], parts[2] if len(parts) > 2 and parts[2] else "USD", parts[3] if len(parts) > 3 else "")
+            db_set_subscription_payment_status(
+                target_id,
+                actor_id,
+                parts[0],
+                parts[1],
+                parts[2] if len(parts) > 2 and parts[2] else "USD",
+                parts[3] if len(parts) > 3 else "",
+            )
             context.user_data.pop("admin_action", None)
             view_text, keyboard = subscription_detail_view(target_id)
         elif action["action"] == "revoke_reason":
             context.user_data["subscription_revoke_reason"] = text.strip()[:1000] or "إجراء إداري"
             context.user_data.pop("admin_action", None)
             view_text = "⚠️ <b>تأكيد سحب الاشتراك فورًا</b>\n\nسيُمنع المستخدم من الوصول مباشرة. هل تريد المتابعة؟"
-            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("✅ تأكيد السحب", callback_data=f"adm_sub:revoke_confirm:{target_id}"), InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{target_id}")]])
+            keyboard = InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(
+                            "✅ تأكيد السحب", callback_data=f"adm_sub:revoke_confirm:{target_id}"
+                        ),
+                        InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{target_id}"),
+                    ]
+                ]
+            )
         else:
             return False
     except (ValueError, TypeError):
@@ -1088,7 +1161,9 @@ async def handle_partial_payment_acceptance_input(
         ):
             raise InvalidOperation
     except InvalidOperation:
-        await update.message.reply_text("المبلغان يجب أن يكونا رقمين غير سالبين. أعد الإرسال بالقالب المطلوب.")
+        await update.message.reply_text(
+            "المبلغان يجب أن يكونا رقمين غير سالبين. أعد الإرسال بالقالب المطلوب."
+        )
         return True
     currency = parts[2] if len(parts) > 2 and parts[2] else "USD"
     note = parts[3] if len(parts) > 3 else ""
@@ -1340,6 +1415,122 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         logger.warning("Rejected admin callback from user_id=%s", update.effective_user.id)
         return
     message = query.message
+    if data == "adm_referrals":
+        settings = db_get_referral_settings()
+        pending = db_list_free_subscription_requests("pending", 20)
+        pending_joins = db_list_referrals("join_requested", 50)
+        channel = settings.get("channel_id") or "غير محددة"
+        text = (
+            "🎁 إدارة نظام الدعوات\n\n"
+            f"الحالة: {'مفعّل' if settings['enabled'] else 'معطّل'}\n"
+            f"القناة: {channel}\nالمدة قبل الاحتساب: {settings['count_hours']} ساعة\n"
+            f"النقاط المطلوبة: {settings['points_required']}\nمدة الاشتراك: {settings['free_duration_days']} يوم\n"
+            f"طلبات الانضمام المعلقة: {len(pending_joins)}\n"
+            f"طلبات الاشتراك المعلقة: {len(pending)}\n\n"
+            "لا تُمنح الاشتراكات دون موافقة صريحة من الأدمن."
+        )
+        await query.edit_message_text(
+            text,
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton(
+                        "⏸ تعطيل النظام" if settings["enabled"] else "▶️ تفعيل النظام",
+                        callback_data="adm_ref_toggle",
+                    )],
+                    [InlineKeyboardButton("📡 اختيار قناة الدعوات", callback_data="adm_ref_channels")],
+                    [InlineKeyboardButton("📥 طلبات الانضمام الجديدة", callback_data="adm_ref_join_requests")],
+                    [InlineKeyboardButton("⏱ تعديل مدة التحقق", callback_data="adm_ref_setting:count_hours")],
+                    [InlineKeyboardButton("🎯 تعديل النقاط المطلوبة", callback_data="adm_ref_setting:points_required")],
+                    [InlineKeyboardButton("📅 تعديل مدة الاشتراك", callback_data="adm_ref_setting:free_duration_days")],
+                    [InlineKeyboardButton("🔄 تحديث", callback_data="adm_referrals")],
+                    [InlineKeyboardButton("🔙 لوحة الإدارة", callback_data="adm_main")],
+                ]
+            ),
+        )
+        return
+    if data == "adm_ref_join_requests":
+        referrals = db_list_referrals("join_requested", 50)
+        text = "📥 طلبات الانضمام الجديدة\n\n"
+        if not referrals:
+            text += "لا توجد طلبات معلقة حاليًا."
+        rows = []
+        for referral in referrals:
+            text += (
+                f"#{int(referral['id'])} — المستخدم <code>{int(referral['referred_user_id'])}</code> "
+                f"عبر <code>{int(referral['referrer_user_id'])}</code>\n"
+            )
+            rows.append([
+                InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
+                InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
+            ])
+        rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
+        await query.edit_message_text(
+            text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML
+        )
+        return
+    if data == "adm_ref_toggle":
+        settings = db_get_referral_settings()
+        db_set_referral_settings(enabled=not bool(settings["enabled"]), actor_id=update.effective_user.id)
+        await query.answer("تم تحديث حالة نظام الدعوات.")
+        await query.edit_message_text(
+            "تم تحديث الإعدادات.",
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("🎁 العودة إلى إدارة الدعوات", callback_data="adm_referrals")]]
+            ),
+        )
+        return
+    if data == "adm_ref_channels":
+        channels = db_get_linked_channels()
+        rows = []
+        for channel in channels:
+            title = str(channel.get("title") or channel.get("chat_id"))[:40]
+            rows.append([InlineKeyboardButton(
+                f"{title} ({channel['chat_id']})",
+                callback_data=f"adm_ref_channel:{int(channel['chat_id'])}",
+            )])
+        if not rows:
+            text = "لا توجد قنوات مسجلة. اربط القناة أولًا من قسم القنوات."
+        else:
+            text = "اختر قناة الدعوات. ستبقى الإحالات القديمة مرتبطة بقناتها ولن تُحذف."
+        rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
+        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows))
+        return
+    if data.startswith("adm_ref_channel:"):
+        try:
+            channel_id = int(data.split(":", 1)[1])
+        except ValueError:
+            await query.answer("معرّف القناة غير صالح.", show_alert=True)
+            return
+        if not any(int(item["chat_id"]) == channel_id for item in db_get_linked_channels()):
+            await query.answer("القناة غير مسجلة.", show_alert=True)
+            return
+        db_set_referral_settings(channel_id=channel_id, actor_id=update.effective_user.id)
+        await query.answer("تم اختيار قناة الدعوات.")
+        await query.edit_message_text(
+            "تم حفظ قناة الدعوات دون حذف الإحالات السابقة.",
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("🎁 العودة إلى إدارة الدعوات", callback_data="adm_referrals")]]
+            ),
+        )
+        return
+    if data.startswith("adm_ref_setting:"):
+        setting = data.split(":", 1)[1]
+        labels = {
+            "count_hours": "أرسل مدة التحقق بالساعات (1 إلى 720).",
+            "points_required": "أرسل عدد النقاط المطلوبة (1 إلى 100000).",
+            "free_duration_days": "أرسل مدة الاشتراك المجاني بالأيام (1 إلى 3650).",
+        }
+        if setting not in labels:
+            await query.answer("الإعداد غير صالح.", show_alert=True)
+            return
+        context.user_data["admin_action"] = f"referral_setting:{setting}"
+        await query.edit_message_text(
+            labels[setting],
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("❌ إلغاء", callback_data="adm_referrals")]]
+            ),
+        )
+        return
     legacy_offer_home_back = data == "adm_back" and str(
         getattr(message, "text", "") or ""
     ).startswith("🎁 إدارة العروض")
@@ -1406,13 +1597,20 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         if action == "list" and len(parts) >= 4:
             status = parts[2]
             page = int(parts[3])
-            text, keyboard = subscriptions_view(page, status, context.user_data.get("subscription_search", ""))
+            text, keyboard = subscriptions_view(
+                page, status, context.user_data.get("subscription_search", "")
+            )
             await _safe_edit_subscription_message(query, text, keyboard)
             return
         if action == "search":
             context.user_data.pop("subscription_search", None)
             context.user_data["admin_action"] = {"kind": "subscription", "action": "search"}
-            await query.edit_message_text("أرسل ID المستخدم أو @username أو الاسم للبحث في الاشتراكات.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data="adm_sub:list:active:0")]]))
+            await query.edit_message_text(
+                "أرسل ID المستخدم أو @username أو الاسم للبحث في الاشتراكات.",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("إلغاء", callback_data="adm_sub:list:active:0")]]
+                ),
+            )
             return
         if action == "clear_search":
             context.user_data.pop("subscription_search", None)
@@ -1429,20 +1627,45 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 db_extend_subscription(int(parts[2]), actor_id, int(parts[3]))
                 text, keyboard = subscription_detail_view(int(parts[2]))
                 _reset_subscription_navigation(context)
-                await _safe_edit_subscription_message(query, "✅ تم تمديد الاشتراك.\n\n" + text, keyboard)
+                await _safe_edit_subscription_message(
+                    query, "✅ تم تمديد الاشتراك.\n\n" + text, keyboard
+                )
             except (ValueError, TypeError) as exc:
                 await query.answer(str(exc), show_alert=True)
             return
         if action == "extend_custom" and len(parts) == 3:
-            context.user_data["admin_action"] = {"kind": "subscription", "action": "extend_custom", "user_id": int(parts[2])}
-            await query.edit_message_text("أرسل عدد الأيام رقمياً، من 1 إلى 3650.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            context.user_data["admin_action"] = {
+                "kind": "subscription",
+                "action": "extend_custom",
+                "user_id": int(parts[2]),
+            }
+            await query.edit_message_text(
+                "أرسل عدد الأيام رقمياً، من 1 إلى 3650.",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]
+                ),
+            )
             return
         if action == "permanent" and len(parts) == 3:
             if actor_id != OWNER_ID:
                 await query.answer("تحويل الاشتراك إلى دائم مخصص للمالك فقط.", show_alert=True)
                 return
             context.user_data["subscription_permanent_target"] = int(parts[2])
-            await query.edit_message_text("⚠️ هل أنت متأكد من جعل الاشتراك دائمًا؟ لن ينتهي تلقائيًا.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ تأكيد", callback_data=f"adm_sub:permanent_confirm:{parts[2]}"), InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            await query.edit_message_text(
+                "⚠️ هل أنت متأكد من جعل الاشتراك دائمًا؟ لن ينتهي تلقائيًا.",
+                reply_markup=InlineKeyboardMarkup(
+                    [
+                        [
+                            InlineKeyboardButton(
+                                "✅ تأكيد", callback_data=f"adm_sub:permanent_confirm:{parts[2]}"
+                            ),
+                            InlineKeyboardButton(
+                                "إلغاء", callback_data=f"adm_sub:detail:{parts[2]}"
+                            ),
+                        ]
+                    ]
+                ),
+            )
             return
         if action == "permanent_confirm" and len(parts) == 3:
             if actor_id != OWNER_ID:
@@ -1451,34 +1674,67 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             db_set_subscription_permanent(int(parts[2]), actor_id)
             text, keyboard = subscription_detail_view(int(parts[2]))
             _reset_subscription_navigation(context)
-            await _safe_edit_subscription_message(query, "✅ تم تحويل الاشتراك إلى دائم.\n\n" + text, keyboard)
+            await _safe_edit_subscription_message(
+                query, "✅ تم تحويل الاشتراك إلى دائم.\n\n" + text, keyboard
+            )
             return
         if action == "reactivate" and len(parts) == 3:
             db_reactivate_subscription(int(parts[2]), actor_id)
             text, keyboard = subscription_detail_view(int(parts[2]))
             _reset_subscription_navigation(context)
-            await _safe_edit_subscription_message(query, "✅ تمت إعادة تفعيل الاشتراك لمدة شهر.\n\n" + text, keyboard)
+            await _safe_edit_subscription_message(
+                query, "✅ تمت إعادة تفعيل الاشتراك لمدة شهر.\n\n" + text, keyboard
+            )
             return
         if action == "revoke" and len(parts) == 3:
-            context.user_data["admin_action"] = {"kind": "subscription", "action": "revoke_reason", "user_id": int(parts[2])}
-            await query.edit_message_text("اكتب سبب سحب الاشتراك، ثم ستظهر شاشة تأكيد قبل التنفيذ.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            context.user_data["admin_action"] = {
+                "kind": "subscription",
+                "action": "revoke_reason",
+                "user_id": int(parts[2]),
+            }
+            await query.edit_message_text(
+                "اكتب سبب سحب الاشتراك، ثم ستظهر شاشة تأكيد قبل التنفيذ.",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]
+                ),
+            )
             return
         if action == "revoke_confirm" and len(parts) == 3:
             reason = str(context.user_data.pop("subscription_revoke_reason", "إجراء إداري"))
             if db_revoke_subscription(int(parts[2]), actor_id, reason):
                 text, keyboard = subscription_detail_view(int(parts[2]))
                 _reset_subscription_navigation(context)
-                await _safe_edit_subscription_message(query, "✅ تم سحب الاشتراك فورًا.\n\n" + text, keyboard)
+                await _safe_edit_subscription_message(
+                    query, "✅ تم سحب الاشتراك فورًا.\n\n" + text, keyboard
+                )
             else:
                 await query.answer("لا يوجد اشتراك فعال لهذا المستخدم.", show_alert=True)
             return
         if action == "note" and len(parts) == 3:
-            context.user_data["admin_action"] = {"kind": "subscription", "action": "note", "user_id": int(parts[2])}
-            await query.edit_message_text("أرسل الملاحظة التي ستظهر للمستخدم في حالة اشتراكه.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            context.user_data["admin_action"] = {
+                "kind": "subscription",
+                "action": "note",
+                "user_id": int(parts[2]),
+            }
+            await query.edit_message_text(
+                "أرسل الملاحظة التي ستظهر للمستخدم في حالة اشتراكه.",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]
+                ),
+            )
             return
         if action == "balance" and len(parts) == 3:
-            context.user_data["admin_action"] = {"kind": "subscription", "action": "balance", "user_id": int(parts[2])}
-            await query.edit_message_text("أرسل بالصيغة:\nالمبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية\nمثال: 10;5;USD;دفعة أولى", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]))
+            context.user_data["admin_action"] = {
+                "kind": "subscription",
+                "action": "balance",
+                "user_id": int(parts[2]),
+            }
+            await query.edit_message_text(
+                "أرسل بالصيغة:\nالمبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية\nمثال: 10;5;USD;دفعة أولى",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("إلغاء", callback_data=f"adm_sub:detail:{parts[2]}")]]
+                ),
+            )
             return
     if data == "adm_support_link":
         bot_user = await context.bot.get_me()
@@ -2456,9 +2712,18 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 await query.edit_message_text("⚠️ هذا الطلب لم يعد معلقًا، ربما عولج سابقًا.")
             return
         labels = {
-            "full": ("✅ تمت الموافقة الكاملة وتفعيل الاشتراك الدائم.", "✅ تمت الموافقة الكاملة على اشتراكك وتفعيله."),
-            "temporary": ("✅ تمت الموافقة وتفعيل الاشتراك لمدة شهر.", "✅ تمت الموافقة على اشتراكك وتفعيله لمدة شهر."),
-            "partial": ("⏳ تم قبول الدفعة جزئيًا ووضع الاشتراك قيد المعالجة.", "⏳ تم قبول دفعتك جزئيًا، واشتراكك الآن قيد المعالجة حتى إكمال الدفع."),
+            "full": (
+                "✅ تمت الموافقة الكاملة وتفعيل الاشتراك الدائم.",
+                "✅ تمت الموافقة الكاملة على اشتراكك وتفعيله.",
+            ),
+            "temporary": (
+                "✅ تمت الموافقة وتفعيل الاشتراك لمدة شهر.",
+                "✅ تمت الموافقة على اشتراكك وتفعيله لمدة شهر.",
+            ),
+            "partial": (
+                "⏳ تم قبول الدفعة جزئيًا ووضع الاشتراك قيد المعالجة.",
+                "⏳ تم قبول دفعتك جزئيًا، واشتراكك الآن قيد المعالجة حتى إكمال الدفع.",
+            ),
         }
         admin_text, user_text = labels[acceptance_type]
         await safe_send(context.bot, user_id, text=user_text, parse_mode=ParseMode.HTML)
@@ -2522,9 +2787,24 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             f"اختر نوع قبول طلب الدفع #{payment_id} للمستخدم {user_id}:",
             reply_markup=InlineKeyboardMarkup(
                 [
-                    [InlineKeyboardButton("✅ قبول كامل — دائم", callback_data=f"adm_pay_accept_full:{payment_id}:{user_id}:{source}")],
-                    [InlineKeyboardButton("🗓 قبول مؤقت — شهر", callback_data=f"adm_pay_accept_temporary:{payment_id}:{user_id}:{source}")],
-                    [InlineKeyboardButton("⏳ قبول جزئي — قيد المعالجة", callback_data=f"adm_pay_accept_partial:{payment_id}:{user_id}:{source}")],
+                    [
+                        InlineKeyboardButton(
+                            "✅ قبول كامل — دائم",
+                            callback_data=f"adm_pay_accept_full:{payment_id}:{user_id}:{source}",
+                        )
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "🗓 قبول مؤقت — شهر",
+                            callback_data=f"adm_pay_accept_temporary:{payment_id}:{user_id}:{source}",
+                        )
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "⏳ قبول جزئي — قيد المعالجة",
+                            callback_data=f"adm_pay_accept_partial:{payment_id}:{user_id}:{source}",
+                        )
+                    ],
                     [InlineKeyboardButton("❌ إلغاء", callback_data="adm_pending")],
                 ]
             ),
