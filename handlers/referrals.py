@@ -22,7 +22,6 @@ def _keyboard(
     if invite:
         rows.append([InlineKeyboardButton("📋 نسخ رابط الدعوة", copy_text=CopyTextButton(text=invite))])
     rows += [
-        [InlineKeyboardButton("🔗 إنشاء/تحديث الرابط", callback_data="ref:create")],
         [InlineKeyboardButton("🎁 طلب اشتراك مجاني", callback_data="ref:request")],
         [InlineKeyboardButton("🔄 تحديث", callback_data="ref:refresh")],
     ]
