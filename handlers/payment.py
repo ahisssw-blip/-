@@ -417,13 +417,13 @@ async def process_payment_gateway_admin_input(
             db_set_payment_gateway_prices(gateway, price_syp, price_usd)
             confirmation = "تم حفظ الأسعار، وستظهر في روابط الدفع الجديدة."
         elif field == "code":
-            db_set_payment_gateway_code(gateway, value)
+            db_set_payment_gateway_code(gateway, value, actor_id=update.effective_user.id)
             confirmation = "تم تحديث كود الدفع. سيظهر في الروابط الجديدة فقط."
         elif field == "duration":
             minutes = int(value)
             if not 1 <= minutes <= 1440:
                 raise _SafeGatewayInputError("أدخل عددًا من 1 إلى 1440 دقيقة.")
-            db_set_payment_gateway_duration(gateway, minutes)
+            db_set_payment_gateway_duration(gateway, minutes, actor_id=update.effective_user.id)
             confirmation = f"تم ضبط مدة الرابط الافتراضية على {minutes} دقيقة."
         elif field == "visa_info":
             lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -436,7 +436,7 @@ async def process_payment_gateway_admin_input(
                 raise _SafeGatewayInputError(
                     "الكلمة لا تتجاوز 64 حرفًا، والرابط يجب أن يبدأ بـ https:// ويكون صالحًا."
                 )
-            db_set_visa_payment_info(label, payment_url)
+            db_set_visa_payment_info(label, payment_url, actor_id=update.effective_user.id)
             confirmation = "تم تحديث معلومات صفحة الدفع. استخدم «إنشاء رابط» الآن؛ يلزم تحديثها من جديد قبل الرابط التالي."
         else:
             raise _SafeGatewayInputError("نوع الإعداد غير معروف. أعد فتح إدارة البوابة.")
