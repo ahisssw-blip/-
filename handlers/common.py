@@ -350,6 +350,4 @@ def build_channels_keyboard(include_back: bool = False) -> InlineKeyboardMarkup:
             ]
         )
 
-    kbd.append([InlineKeyboardButton("🎁 اشتراك مجاني بالدعوات", callback_data="ref:view")])
-
     return InlineKeyboardMarkup(kbd)
