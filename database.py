@@ -16,6 +16,11 @@ _connection: sqlite3.Connection | None = None
 MAX_TXID_LENGTH = 256
 
 
+def normalize_payment_reference(value: str) -> str:
+    """Normalize a payment reference without removing meaningful digits."""
+    return " ".join(str(value or "").split()).casefold()
+
+
 def get_db() -> sqlite3.Connection:
     """Return the process-wide SQLite connection (callers must hold db_lock)."""
     global _connection
@@ -102,6 +107,48 @@ def init_db() -> None:
                 reject_reason TEXT NOT NULL DEFAULT '',
                 created_at TEXT,
                 updated_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS payment_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                normalized_txid TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                raw_txid TEXT NOT NULL,
+                pay_method TEXT NOT NULL DEFAULT '',
+                amount TEXT NOT NULL DEFAULT '',
+                currency TEXT NOT NULL DEFAULT '',
+                source_type TEXT NOT NULL,
+                source_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS admin_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_id INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                target_type TEXT NOT NULL DEFAULT '',
+                target_id TEXT NOT NULL DEFAULT '',
+                details_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS subscription_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                event TEXT NOT NULL,
+                actor_id INTEGER,
+                reason TEXT NOT NULL DEFAULT '',
+                expires_at TEXT,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS channel_invites (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                channel_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                invite_link TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                expires_at TEXT,
+                created_at TEXT NOT NULL,
+                revoked_at TEXT
             );
             CREATE TABLE IF NOT EXISTS payment_gateway_settings (
                 gateway TEXT PRIMARY KEY,
@@ -480,6 +527,20 @@ def init_db() -> None:
             )
         _ensure_column(conn, "payment_gateway_settings", "price_syp", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "payment_gateway_settings", "price_usd", "REAL NOT NULL DEFAULT 0")
+        for column, declaration in (
+            ("transaction_id", "INTEGER"),
+            ("decided_by", "INTEGER"),
+            ("decided_at", "TEXT"),
+            ("amount", "TEXT NOT NULL DEFAULT ''"),
+            ("currency", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            _ensure_column(conn, "payments", column, declaration)
+        for column, declaration in (
+            ("transaction_id", "INTEGER"),
+            ("decided_by", "INTEGER"),
+            ("decided_at", "TEXT"),
+        ):
+            _ensure_column(conn, "offer_payments", column, declaration)
         _ensure_column(conn, "messages_log", "msg_type", "TEXT DEFAULT 'text'")
         _ensure_column(conn, "offers", "expiration_mode", "TEXT NOT NULL DEFAULT 'global'")
         _ensure_column(conn, "offers", "description", "TEXT NOT NULL DEFAULT ''")
@@ -528,6 +589,31 @@ def init_db() -> None:
             _ensure_column(conn, "broadcast_log", column, declaration)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_pay_code ON payments(pay_code)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_payment_transactions_source ON payment_transactions(source_type, source_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_channel_invites_user ON channel_invites(user_id, status)")
+        # Backfill the unified reference table conservatively. Conflicts remain
+        # visible in the legacy rows and are not silently reassigned.
+        for row in conn.execute("SELECT id,user_id,pay_method,pay_code,status,created_at,updated_at FROM payments WHERE TRIM(COALESCE(pay_code,''))<>'' AND transaction_id IS NULL").fetchall():
+            normalized = normalize_payment_reference(row["pay_code"])
+            try:
+                cursor = conn.execute(
+                    "INSERT INTO payment_transactions(normalized_txid,raw_txid,pay_method,source_type,source_id,user_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (normalized, row["pay_code"], row["pay_method"] or "", "payment", row["id"], row["user_id"], row["status"] or "pending", row["created_at"] or now_text, row["updated_at"] or now_text),
+                )
+                conn.execute("UPDATE payments SET transaction_id=? WHERE id=?", (cursor.lastrowid, row["id"]))
+            except sqlite3.IntegrityError:
+                logger.warning("Legacy payment reference conflict retained for payment_id=%s", row["id"])
+        for row in conn.execute("SELECT id,user_id,gateway,txid,status,created_at,updated_at FROM offer_payments WHERE TRIM(COALESCE(txid,''))<>'' AND transaction_id IS NULL").fetchall():
+            normalized = normalize_payment_reference(row["txid"])
+            try:
+                cursor = conn.execute(
+                    "INSERT INTO payment_transactions(normalized_txid,raw_txid,pay_method,source_type,source_id,user_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (normalized, row["txid"], row["gateway"] or "", "offer_payment", row["id"], row["user_id"], row["status"] or "pending", row["created_at"] or now_text, row["updated_at"] or now_text),
+                )
+                conn.execute("UPDATE offer_payments SET transaction_id=? WHERE id=?", (cursor.lastrowid, row["id"]))
+            except sqlite3.IntegrityError:
+                logger.warning("Legacy offer payment reference conflict retained for payment_id=%s", row["id"])
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_temp_payment_expiry ON temporary_payment_links(status, expires_at)"
         )
@@ -1092,11 +1178,26 @@ def db_remove_global_ban(user_id: int) -> None:
         conn.commit()
 
 
+def db_record_admin_audit_locked(conn: sqlite3.Connection, actor_id: int, action: str, target_type: str = "", target_id: Any = "", details: dict[str, Any] | None = None) -> None:
+    conn.execute(
+        "INSERT INTO admin_audit_log(actor_id,action,target_type,target_id,details_json,created_at) VALUES (?,?,?,?,?,?)",
+        (int(actor_id), str(action)[:100], str(target_type)[:100], str(target_id)[:100], json.dumps(details or {}, ensure_ascii=False)[:4000], datetime.datetime.now(datetime.timezone.utc).isoformat()),
+    )
+
+
+def db_record_admin_audit(actor_id: int, action: str, target_type: str = "", target_id: Any = "", details: dict[str, Any] | None = None) -> None:
+    with db_lock:
+        conn = get_db()
+        db_record_admin_audit_locked(conn, actor_id, action, target_type, target_id, details)
+        conn.commit()
+
+
 def db_insert_payment_if_new(
     user_id: int, sub_type: str, pay_method: str, pay_code: str
 ) -> tuple[int | None, bool]:
-    """Atomically insert a payment unless its transaction code was already submitted."""
+    """Atomically insert a payment unless its normalized reference was submitted."""
     code = pay_code.strip()
+    normalized = normalize_payment_reference(code)
     if not code or len(code) > MAX_TXID_LENGTH:
         raise ValueError("Invalid transaction code length")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -1104,32 +1205,34 @@ def db_insert_payment_if_new(
         conn = get_db()
         try:
             conn.execute("BEGIN IMMEDIATE")
-            existing = conn.execute(
-                "SELECT id FROM payments WHERE pay_code=? COLLATE NOCASE LIMIT 1", (code,)
-            ).fetchone()
-            if existing:
-                conn.commit()
-                return None, True
             cursor = conn.execute(
                 "INSERT INTO payments (user_id,sub_type,pay_method,pay_code,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
                 (user_id, sub_type, pay_method, code, "pending", now, now),
             )
             payment_id = cursor.lastrowid
+            tx_cursor = conn.execute(
+                "INSERT INTO payment_transactions(normalized_txid,raw_txid,pay_method,source_type,source_id,user_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (normalized, code, pay_method, "payment", int(payment_id), int(user_id), "pending", now, now),
+            )
+            conn.execute("UPDATE payments SET transaction_id=? WHERE id=?", (tx_cursor.lastrowid, payment_id))
             conn.commit()
             return int(payment_id), False
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            return None, True
         except Exception:
             conn.rollback()
             raise
 
 
 def db_payment_code_exists(pay_code: str) -> bool:
-    code = pay_code.strip()
+    code = normalize_payment_reference(pay_code)
     if not code or len(code) > MAX_TXID_LENGTH:
         return False
     with db_lock:
         return (
             get_db()
-            .execute("SELECT 1 FROM payments WHERE pay_code=? COLLATE NOCASE LIMIT 1", (code,))
+            .execute("SELECT 1 FROM payment_transactions WHERE normalized_txid=? LIMIT 1", (code,))
             .fetchone()
             is not None
         )
@@ -1140,6 +1243,7 @@ def db_decide_payment(
     user_id: int,
     approved: bool,
     reject_reason: str = "",
+    actor_id: int | None = None,
 ) -> bool:
     """Apply an admin decision once, and only to a pending payment for that user."""
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -1149,17 +1253,26 @@ def db_decide_payment(
         try:
             conn.execute("BEGIN IMMEDIATE")
             cursor = conn.execute(
-                "UPDATE payments SET status=?,updated_at=?,reject_reason=? "
+                "UPDATE payments SET status=?,updated_at=?,reject_reason=?,decided_by=?,decided_at=? "
                 "WHERE id=? AND user_id=? AND status='pending'",
                 (
                     status,
                     now,
                     (reject_reason or "")[:1000] if not approved else "",
+                    actor_id,
+                    now,
                     payment_id,
                     user_id,
                 ),
             )
             changed = cursor.rowcount == 1
+            if changed:
+                conn.execute(
+                    "UPDATE payment_transactions SET status=?,updated_at=? WHERE source_type='payment' AND source_id=?",
+                    (status, now, int(payment_id)),
+                )
+                if actor_id is not None:
+                    db_record_admin_audit_locked(conn, int(actor_id), "payment_decision", "payment", payment_id, {"approved": bool(approved)})
             if changed and approved:
                 conn.execute(
                     "UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?",
@@ -1221,7 +1334,8 @@ def db_get_payment_gateway_settings(gateway: str) -> dict[str, Any]:
         return dict(row)
 
 
-def db_set_payment_gateway_code(gateway: str, payment_code: str) -> None:
+def db_set_payment_gateway_code(gateway: str, payment_code: str, actor_id: int | None = None) -> None:
+    _assert_owner(actor_id)
     if gateway not in {"sham", "syriatel"}:
         raise ValueError("Cash payment code is only supported for cash gateways")
     code = payment_code.strip()
@@ -1241,7 +1355,8 @@ def db_set_payment_gateway_code(gateway: str, payment_code: str) -> None:
         conn.commit()
 
 
-def db_set_payment_gateway_duration(gateway: str, duration_minutes: int) -> None:
+def db_set_payment_gateway_duration(gateway: str, duration_minutes: int, actor_id: int | None = None) -> None:
+    _assert_owner(actor_id)
     if gateway not in PAYMENT_GATEWAYS:
         raise ValueError("Unknown payment gateway")
     if not 1 <= int(duration_minutes) <= 1440:
@@ -1261,7 +1376,8 @@ def db_set_payment_gateway_duration(gateway: str, duration_minutes: int) -> None
         conn.commit()
 
 
-def db_set_visa_payment_info(label: str, url: str) -> None:
+def db_set_visa_payment_info(label: str, url: str, actor_id: int | None = None) -> None:
+    _assert_owner(actor_id)
     safe_label = label.strip()
     safe_url = url.strip()
     if not safe_label or len(safe_label) > 64 or not safe_url.startswith("https://"):
@@ -3117,9 +3233,14 @@ def db_claim_offer(
             if offer["status"] == "sold_out":
                 conn.commit()
                 return offer, None, "sold_out"
+            conn.execute(
+                "UPDATE offer_claims SET status='expired' WHERE offer_id=? AND status NOT IN ('approved','expired','rejected','cancelled') AND expires_at<=?",
+                (offer["id"], now.isoformat()),
+            )
             used = int(
                 conn.execute(
-                    "SELECT COUNT(*) FROM offer_claims WHERE offer_id=?", (offer["id"],)
+                    "SELECT COUNT(*) FROM offer_claims WHERE offer_id=? AND status IN ('open','awaiting_txid','awaiting_admin_link','awaiting_external_payment','pending','approved') AND expires_at>?",
+                    (offer["id"], now.isoformat()),
                 ).fetchone()[0]
             )
             if used >= int(offer["capacity"]):
@@ -3185,13 +3306,23 @@ def db_get_offer_payment_settings(method: str) -> dict[str, str]:
         return dict(row)
 
 
+def _assert_owner(actor_id: int | None) -> None:
+    if actor_id is None:
+        return  # compatibility for legacy internal/test callers
+    from config import OWNER_ID
+    if int(actor_id) != int(OWNER_ID):
+        raise PermissionError("Only OWNER_ID may change payment destinations")
+
+
 def db_set_offer_payment_settings(
     method: str,
     price: str,
     payment_code: str = "",
     wallet_bep20: str = "",
     wallet_trc20: str = "",
+    actor_id: int | None = None,
 ) -> None:
+    _assert_owner(actor_id)
     if method not in OFFER_PAYMENT_METHODS:
         raise ValueError("Unknown offer payment method")
     if (
@@ -3223,7 +3354,8 @@ def db_set_offer_payment_settings(
         conn.commit()
 
 
-def db_set_offer_payment_enabled(method: str, enabled: bool) -> None:
+def db_set_offer_payment_enabled(method: str, enabled: bool, actor_id: int | None = None) -> None:
+    _assert_owner(actor_id)
     if method not in OFFER_PAYMENT_METHODS:
         raise ValueError("Unknown offer payment method")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -3237,7 +3369,8 @@ def db_set_offer_payment_enabled(method: str, enabled: bool) -> None:
         conn.commit()
 
 
-def db_set_offer_public_visa_url(url: str) -> None:
+def db_set_offer_public_visa_url(url: str, actor_id: int | None = None) -> None:
+    _assert_owner(actor_id)
     if len(url) > 2000:
         raise ValueError("Visa payment URL is too long")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -3408,6 +3541,7 @@ def db_mark_offer_visa_visited(payment_id: int, user_id: int) -> bool:
 
 def db_submit_offer_payment_txid(payment_id: int, user_id: int, txid: str) -> tuple[bool, str]:
     code = txid.strip()
+    normalized = normalize_payment_reference(code)
     if not code or len(code) > MAX_TXID_LENGTH:
         return False, "invalid"
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -3429,21 +3563,18 @@ def db_submit_offer_payment_txid(payment_id: int, user_id: int, txid: str) -> tu
                 )
                 conn.commit()
                 return False, "expired"
-            duplicate = (
-                conn.execute(
-                    "SELECT 1 FROM payments WHERE pay_code=? COLLATE NOCASE LIMIT 1", (code,)
-                ).fetchone()
-                or conn.execute(
-                    "SELECT 1 FROM offer_payments WHERE txid=? COLLATE NOCASE LIMIT 1", (code,)
-                ).fetchone()
-            )
-            if duplicate:
+            if conn.execute("SELECT 1 FROM payment_transactions WHERE normalized_txid=? LIMIT 1", (normalized,)).fetchone():
                 conn.rollback()
                 return False, "duplicate"
             conn.execute(
                 "UPDATE offer_payments SET txid=?,status='pending',updated_at=? WHERE id=?",
                 (code, now.isoformat(), int(payment_id)),
             )
+            tx_cursor = conn.execute(
+                "INSERT INTO payment_transactions(normalized_txid,raw_txid,pay_method,source_type,source_id,user_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (normalized, code, payment["gateway"] or "", "offer_payment", int(payment_id), int(user_id), "pending", now.isoformat(), now.isoformat()),
+            )
+            conn.execute("UPDATE offer_payments SET transaction_id=? WHERE id=?", (tx_cursor.lastrowid, int(payment_id)))
             conn.execute(
                 "UPDATE offer_claims SET status='pending' WHERE id=?", (int(payment["claim_id"]),)
             )
@@ -3553,7 +3684,7 @@ def db_submit_offer_visa_paid(payment_id: int, user_id: int) -> tuple[bool, str]
             raise
 
 
-def db_decide_offer_payment(payment_id: int, approved: bool, reject_reason: str = "") -> bool:
+def db_decide_offer_payment(payment_id: int, approved: bool, reject_reason: str = "", actor_id: int | None = None) -> bool:
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     status = "approved" if approved else "rejected"
     with db_lock:
@@ -3568,10 +3699,16 @@ def db_decide_offer_payment(payment_id: int, approved: bool, reject_reason: str 
                 conn.rollback()
                 return False
             conn.execute(
-                """UPDATE offer_payments SET status=?,reject_reason=?,updated_at=?
+                """UPDATE offer_payments SET status=?,reject_reason=?,updated_at=?,decided_by=?,decided_at=?
                    WHERE id=? AND status='pending'""",
-                (status, "" if approved else (reject_reason or "")[:1000], now, int(payment_id)),
+                (status, "" if approved else (reject_reason or "")[:1000], now, actor_id, now, int(payment_id)),
             )
+            conn.execute(
+                "UPDATE payment_transactions SET status=?,updated_at=? WHERE source_type='offer_payment' AND source_id=?",
+                (status, now, int(payment_id)),
+            )
+            if actor_id is not None:
+                db_record_admin_audit_locked(conn, int(actor_id), "offer_payment_decision", "offer_payment", payment_id, {"approved": bool(approved)})
             conn.execute(
                 "UPDATE offer_claims SET status=? WHERE id=?", (status, int(payment["claim_id"]))
             )
