@@ -305,22 +305,38 @@ def build_channels_keyboard(include_back: bool = False) -> InlineKeyboardMarkup:
         if row:
             kbd.append(row)
 
-    # حالة الاشتراك قبل زر الاشتراك المدفوع
-    kbd.append(
-        [InlineKeyboardButton("📋 حالة اشتراكي", callback_data="subscription_status")]
-    )
+# حالة الاشتراك - أزرق
+kbd.append(
+    [
+        InlineKeyboardButton(
+            "📋 حـالـة اشـتـراكـي 📋",
+            callback_data="subscription_status",
+            style="primary",
+        )
+    ]
+)
 
-    # زر الاشتراك بالقنوات الخاصة المدفوعة
-    kbd.append(
-        [
-            InlineKeyboardButton(
-                "🔴الإشـتـراك الـكـامـل بـالـقـنـوات الـخـاصـة🔴", callback_data="private_sub"
-            )
-        ]
-    )
+# الاشتراك بالقنوات الخاصة المدفوعة - أخضر
+kbd.append(
+    [
+        InlineKeyboardButton(
+            "🟢 الإشـتـراك الـكـامـل بـالـقـنـوات الـخـاصـة 🟢",
+            callback_data="private_sub",
+            style="success",
+        )
+    ]
+)
 
-    kbd.append([InlineKeyboardButton("💬  تـواصـل مـعـنـا  💬", callback_data="support")])
-
+# التواصل معنا - أزرق أو النمط الافتراضي
+kbd.append(
+    [
+        InlineKeyboardButton(
+            "💬 تـواصـل مـعـنـا 💬",
+            callback_data="support",
+            style="primary",
+        )
+    ]
+)
     if include_back:
         kbd.append(
             [InlineKeyboardButton(BTNS.get("btn_back", "🔙 رجوع"), callback_data="main_menu")]
