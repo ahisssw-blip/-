@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
-from telegram.error import BadRequest, Forbidden, TelegramError
+from telegram.error import BadRequest, Forbidden, TelegramError, TimedOut
 from telegram.ext import ContextTypes
 
 from config import ADMIN_IDS
@@ -73,11 +73,18 @@ async def _safe_edit_callback_text(context, query, text: str, **kwargs):
     """Edit text/caption when possible; send a new text card for media without text."""
     message = getattr(query, "message", None)
     if message is None:
-        return await query.edit_message_text(text, **kwargs)
+        try:
+            return await query.edit_message_text(text, **kwargs)
+        except TimedOut:
+            logger.warning("Timed out while editing an offer callback message")
+            return None
 
     if getattr(message, "text", None) is not None:
         try:
             await query.edit_message_text(text, **kwargs)
+            return None
+        except TimedOut:
+            logger.warning("Timed out while editing an offer callback message")
             return None
         except BadRequest as exc:
             error_text = str(exc).lower()
@@ -93,6 +100,9 @@ async def _safe_edit_callback_text(context, query, text: str, **kwargs):
         }
         try:
             await query.edit_message_caption(caption=text, **caption_kwargs)
+            return None
+        except TimedOut:
+            logger.warning("Timed out while editing an offer callback caption")
             return None
         except BadRequest as exc:
             error_text = str(exc).lower()
@@ -112,6 +122,9 @@ async def _safe_edit_callback_text(context, query, text: str, **kwargs):
     blocked_user_id = getattr(query_user, "id", None)
     try:
         sent = await context.bot.send_message(chat_id=int(chat_id), text=text, **kwargs)
+    except TimedOut:
+        logger.warning("Timed out while sending a replacement offer card")
+        return None
     except Forbidden:
         if blocked_user_id is not None:
             db_mark_user_blocked(int(blocked_user_id))
