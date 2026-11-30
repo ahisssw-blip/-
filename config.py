@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -18,6 +19,16 @@ logger = logging.getLogger(__name__)
 
 class ConfigurationError(ValueError):
     """Raised when runtime configuration cannot be used safely."""
+
+
+def normalize_bot_username(value: str | None) -> str:
+    """Return only a Telegram username, never a URL, query, or fragment."""
+    raw = str(value or "").strip()
+    if "://" in raw:
+        parsed = urlparse(raw)
+        raw = parsed.path
+    raw = raw.split("?", 1)[0].split("#", 1)[0].strip().strip("/").lstrip("@")
+    return raw
 
 
 def load_config() -> dict[str, Any]:
@@ -124,12 +135,12 @@ def load_single_private_channels() -> list[dict[str, str]]:
 CFG = load_config()
 TOKEN = str(CFG.get("TOKEN") or "")
 BACKUP_BOT_TOKEN = str(os.environ.get("BACKUP_BOT_TOKEN", CFG.get("BACKUP_BOT_TOKEN", "")) or "")
-BACKUP_BOT_USERNAME = str(
-    os.environ.get("BACKUP_BOT_USERNAME", CFG.get("BACKUP_BOT_USERNAME", "")) or ""
-).lstrip("@").strip()
-PRIMARY_BOT_USERNAME = str(
-    os.environ.get("PRIMARY_BOT_USERNAME", CFG.get("PRIMARY_BOT_USERNAME", "")) or ""
-).lstrip("@").strip()
+BACKUP_BOT_USERNAME = normalize_bot_username(
+    os.environ.get("BACKUP_BOT_USERNAME", CFG.get("BACKUP_BOT_USERNAME", ""))
+)
+PRIMARY_BOT_USERNAME = normalize_bot_username(
+    os.environ.get("PRIMARY_BOT_USERNAME", CFG.get("PRIMARY_BOT_USERNAME", ""))
+)
 _admin_ids = CFG.get("ADMIN_IDS", [])
 if not isinstance(_admin_ids, list):
     logger.warning("ADMIN_IDS must be a list; using an empty admin list")
