@@ -211,6 +211,43 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(len(query.edits), 1)
         self.assertIn("اشتراك مجاني بالدعوات", query.edits[0][0])
 
+    def test_referral_create_button_saves_link_and_disappears(self):
+        from handlers.referrals import handle_referral_callback, referral_view
+
+        user_id = 2301
+        database.db_set_referral_settings(enabled=True, channel_id=-1001, actor_id=777)
+        _, initial_markup = referral_view(user_id)
+        initial_callbacks = [
+            button.callback_data
+            for row in initial_markup.inline_keyboard
+            for button in row
+            if button.callback_data
+        ]
+        self.assertIn("ref:create", initial_callbacks)
+
+        class CreateInviteBot(FakeBot):
+            async def create_chat_invite_link(self, chat_id, name, creates_join_request):
+                self.created_invite = (chat_id, name, creates_join_request)
+                return SimpleNamespace(invite_link="https://t.me/+created-referral")
+
+        query = FakeQuery("ref:create")
+        context = SimpleNamespace(bot=CreateInviteBot())
+        update = SimpleNamespace(callback_query=query, effective_user=FakeUser(user_id))
+        asyncio.run(handle_referral_callback(update, context))
+
+        saved = database.db_get_user_invite_link(user_id, -1001)
+        self.assertEqual(saved["invite_link"], "https://t.me/+created-referral")
+        self.assertEqual(query.answers, [(("✅ تم إنشاء رابط الدعوة وحفظه.",), {})])
+        final_markup = query.edits[-1][1]["reply_markup"]
+        final_callbacks = [
+            button.callback_data
+            for row in final_markup.inline_keyboard
+            for button in row
+            if button.callback_data
+        ]
+        self.assertNotIn("ref:create", final_callbacks)
+        self.assertIn("ref:request", final_callbacks)
+
     def test_admin_referrals_ignores_unchanged_message_bad_request(self):
         from handlers.admin import handle_admin_callback
 
