@@ -386,6 +386,23 @@ def init_db() -> None:
             );
             CREATE UNIQUE INDEX IF NOT EXISTS idx_one_pending_free_request
                 ON free_subscription_requests(user_id) WHERE status='pending';
+            CREATE TABLE IF NOT EXISTS referral_channel_changes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                old_channel_id INTEGER,
+                new_channel_id INTEGER NOT NULL,
+                actor_id INTEGER,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS referral_channel_notifications (
+                change_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sent')),
+                sent_at TEXT,
+                PRIMARY KEY (change_id, user_id),
+                FOREIGN KEY (change_id) REFERENCES referral_channel_changes(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_referral_channel_notifications_status
+                ON referral_channel_notifications(status, change_id);
             
             CREATE TABLE IF NOT EXISTS channel_ban_log (
                 user_id INTEGER NOT NULL,
@@ -623,6 +640,7 @@ def init_db() -> None:
             ("transaction_id", "INTEGER"),
             ("decided_by", "INTEGER"),
             ("decided_at", "TEXT"),
+            ("acceptance_type", "TEXT NOT NULL DEFAULT 'full'"),
         ):
             _ensure_column(conn, "offer_payments", column, declaration)
         _ensure_column(conn, "messages_log", "msg_type", "TEXT DEFAULT 'text'")
@@ -3937,10 +3955,20 @@ def db_submit_offer_visa_paid(payment_id: int, user_id: int) -> tuple[bool, str]
 
 
 def db_decide_offer_payment(
-    payment_id: int, approved: bool, reject_reason: str = "", actor_id: int | None = None
+    payment_id: int,
+    approved: bool,
+    reject_reason: str = "",
+    actor_id: int | None = None,
+    acceptance_type: str = "full",
+    paid_amount: str = "",
+    remaining_amount: str = "",
+    currency: str = "USD",
+    note: str = "",
 ) -> bool:
+    if acceptance_type not in {"full", "temporary", "partial"}:
+        raise ValueError("Unsupported offer payment acceptance type")
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    status = "approved" if approved else "rejected"
+    status = "approved" if approved and acceptance_type != "partial" else ("partial" if approved else "rejected")
     with db_lock:
         conn = get_db()
         try:
@@ -3953,11 +3981,12 @@ def db_decide_offer_payment(
                 conn.rollback()
                 return False
             conn.execute(
-                """UPDATE offer_payments SET status=?,reject_reason=?,updated_at=?,decided_by=?,decided_at=?
+                """UPDATE offer_payments SET status=?,reject_reason=?,acceptance_type=?,updated_at=?,decided_by=?,decided_at=?
                    WHERE id=? AND status='pending'""",
                 (
                     status,
-                    "" if approved else (reject_reason or "")[:1000],
+                    "قيد إكمال الدفع" if approved and acceptance_type == "partial" else ("" if approved else (reject_reason or "")[:1000]),
+                    acceptance_type,
                     now,
                     actor_id,
                     now,
@@ -3975,23 +4004,45 @@ def db_decide_offer_payment(
                     "offer_payment_decision",
                     "offer_payment",
                     payment_id,
-                    {"approved": bool(approved)},
+                    {"approved": bool(approved), "acceptance_type": acceptance_type},
                 )
-            conn.execute(
-                "UPDATE offer_claims SET status=? WHERE id=?", (status, int(payment["claim_id"]))
-            )
             if approved:
-                conn.execute(
-                    "UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?",
-                    (int(payment["user_id"]),),
-                )
-                conn.execute(
-                    """INSERT INTO subscriptions
-                       (user_id,plan,status,is_permanent,source,created_at,updated_at)
-                       SELECT ?, 'VIP', 'active', 1, 'offer_payment', ?, ?
-                       WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id=?)""",
-                    (int(payment["user_id"]), now, now, int(payment["user_id"])),
-                )
+                if acceptance_type == "partial":
+                    conn.execute("UPDATE offer_claims SET status='partial' WHERE id=?", (int(payment["claim_id"]),))
+                    conn.execute("UPDATE users SET sub_status='pending',sub_type='VIP' WHERE user_id=?", (int(payment["user_id"]),))
+                    conn.execute(
+                        """INSERT INTO subscription_payment_status
+                           (user_id,paid_amount,remaining_amount,currency,note,enabled,updated_by,updated_at)
+                           VALUES (?,?,?,?,?,?,?,?)
+                           ON CONFLICT(user_id) DO UPDATE SET paid_amount=excluded.paid_amount,remaining_amount=excluded.remaining_amount,currency=excluded.currency,note=excluded.note,enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=excluded.updated_at""",
+                        (int(payment["user_id"]), paid_amount.strip(), remaining_amount.strip(), currency.strip() or "USD", note[:1000], 1, actor_id, now),
+                    )
+                    conn.execute("UPDATE subscriptions SET status='pending',is_permanent=0,expires_at=NULL,admin_note=?,updated_by=?,updated_at=? WHERE user_id=?", (note[:1000] or "قيد إكمال الدفع", actor_id, now, int(payment["user_id"])))
+                    conn.execute(
+                        """INSERT INTO subscriptions
+                           (user_id,plan,status,is_permanent,source,admin_note,created_at,updated_at)
+                           SELECT ?, 'VIP', 'pending', 0, 'offer_payment', ?, ?, ?
+                           WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id=?)""",
+                        (int(payment["user_id"]), note[:1000] or "قيد إكمال الدفع", now, now, int(payment["user_id"])),
+                    )
+                else:
+                    conn.execute("UPDATE offer_claims SET status='approved' WHERE id=?", (int(payment["claim_id"]),))
+                    conn.execute("UPDATE users SET sub_status='active',sub_type='VIP' WHERE user_id=?", (int(payment["user_id"]),))
+                    expires_at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)).isoformat() if acceptance_type == "temporary" else None
+                    conn.execute(
+                        """INSERT INTO subscriptions
+                           (user_id,plan,status,is_permanent,expires_at,source,created_at,updated_at)
+                           SELECT ?, 'VIP', 'active', ?, ?, 'offer_payment', ?, ?
+                           WHERE NOT EXISTS (SELECT 1 FROM subscriptions WHERE user_id=?)""",
+                        (int(payment["user_id"]), int(acceptance_type == "full"), expires_at, now, now, int(payment["user_id"])),
+                    )
+                    conn.execute(
+                        """UPDATE subscriptions SET status='active',is_permanent=?,expires_at=?,admin_note='',updated_by=?,updated_at=?
+                           WHERE user_id=?""",
+                        (int(acceptance_type == "full"), expires_at, actor_id, now, int(payment["user_id"])),
+                    )
+            else:
+                conn.execute("UPDATE offer_claims SET status='rejected' WHERE id=?", (int(payment["claim_id"]),))
             conn.commit()
             return True
         except Exception:
@@ -4008,6 +4059,7 @@ def db_list_offer_payments(
     if status not in {
         "all",
         "pending",
+        "partial",
         "approved",
         "rejected",
         "awaiting_admin_link",
@@ -4031,6 +4083,7 @@ def db_count_offer_payments(offer_id: int, status: str = "all") -> int:
     if status not in {
         "all",
         "pending",
+        "partial",
         "approved",
         "rejected",
         "awaiting_admin_link",
@@ -4573,6 +4626,89 @@ def db_set_referral_settings(
             )
         conn.commit()
     return db_get_referral_settings()
+
+
+def db_change_referral_channel(
+    new_channel_id: int, actor_id: int | None = None
+) -> dict[str, Any] | None:
+    """Switch the current channel and queue one notification per affected user."""
+    new_channel_id = int(new_channel_id)
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "INSERT OR IGNORE INTO referral_settings(id,updated_at) VALUES(1,?)",
+            (_utc_now(),),
+        )
+        current = conn.execute(
+            "SELECT channel_id FROM referral_settings WHERE id=1"
+        ).fetchone()
+        old_channel_id = current[0] if current else None
+        if old_channel_id is not None and int(old_channel_id) == new_channel_id:
+            conn.rollback()
+            return None
+        now = _utc_now()
+        conn.execute(
+            "UPDATE referral_settings SET channel_id=?,updated_at=? WHERE id=1",
+            (new_channel_id, now),
+        )
+        cursor = conn.execute(
+            "INSERT INTO referral_channel_changes(old_channel_id,new_channel_id,actor_id,created_at) VALUES(?,?,?,?)",
+            (old_channel_id, new_channel_id, actor_id, now),
+        )
+        change_id = int(cursor.lastrowid)
+        conn.execute(
+            """INSERT OR IGNORE INTO referral_channel_notifications(change_id,user_id)
+               SELECT ?, referrer_user_id FROM referral_invite_links
+               UNION SELECT ?, referrer_user_id FROM referrals
+               UNION SELECT ?, user_id FROM free_subscription_requests
+                     WHERE status='pending'""",
+            (change_id, change_id, change_id),
+        )
+        if actor_id is not None:
+            db_record_admin_audit_locked(
+                conn,
+                int(actor_id),
+                "referral_channel_changed",
+                "referral_settings",
+                1,
+                {"old_channel_id": old_channel_id, "new_channel_id": new_channel_id},
+            )
+        affected = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM referral_channel_notifications WHERE change_id=?",
+                (change_id,),
+            ).fetchone()[0]
+        )
+        conn.commit()
+        return {
+            "id": change_id,
+            "old_channel_id": old_channel_id,
+            "new_channel_id": new_channel_id,
+            "affected_users": affected,
+        }
+
+
+def db_list_referral_channel_notifications(limit: int = 100) -> list[sqlite3.Row]:
+    with db_lock:
+        return get_db().execute(
+            """SELECT n.change_id,n.user_id,c.old_channel_id,c.new_channel_id
+               FROM referral_channel_notifications AS n
+               JOIN referral_channel_changes AS c ON c.id=n.change_id
+               WHERE n.status='pending' ORDER BY n.change_id,n.user_id LIMIT ?""",
+            (max(1, min(int(limit), 500)),),
+        ).fetchall()
+
+
+def db_mark_referral_channel_notification_sent(change_id: int, user_id: int) -> bool:
+    with db_lock:
+        conn = get_db()
+        changed = conn.execute(
+            "UPDATE referral_channel_notifications SET status='sent',sent_at=? WHERE change_id=? AND user_id=? AND status='pending'",
+            (_utc_now(), int(change_id), int(user_id)),
+        ).rowcount
+        conn.commit()
+        return bool(changed)
 
 
 def db_get_user_invite_link(referrer_user_id: int, channel_id: int) -> sqlite3.Row | None:
