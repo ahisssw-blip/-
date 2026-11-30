@@ -7,7 +7,12 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, Forbidden, TelegramError
 from telegram.ext import ApplicationHandlerStop
 
-from config import ADMIN_IDS, BACKUP_BOT_TOKEN, BACKUP_BOT_USERNAME
+from config import (
+    ADMIN_IDS,
+    BACKUP_BOT_ENABLED,
+    BACKUP_BOT_TOKEN,
+    BACKUP_BOT_USERNAME,
+)
 from database import db_create_backup_resume_token, db_is_backup_bot_verified, db_mark_user_blocked
 
 BACKUP_CHECK_CALLBACK = "backup:check"
