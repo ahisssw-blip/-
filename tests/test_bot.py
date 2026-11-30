@@ -246,6 +246,15 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertTrue(any(button.url == "https://t.me/helper_bot?start=verify" for button in buttons))
         self.assertTrue(any(button.callback_data == "backup:check" for button in buttons))
 
+    def test_bot_username_normalization_removes_legacy_start_query(self):
+        from config import normalize_bot_username
+        import handlers.backup_access as backup_access
+
+        self.assertEqual(normalize_bot_username("@xSyriia_bot?start=backup_return"), "xSyriia_bot")
+        self.assertEqual(normalize_bot_username("https://t.me/xSyriia_bot?start=old"), "xSyriia_bot")
+        with patch.object(backup_access, "BACKUP_BOT_USERNAME", "@helper_bot?start=old"):
+            self.assertEqual(backup_access.backup_bot_link(), "https://t.me/helper_bot?start=verify")
+
     def test_backup_probe_queue_claims_oldest_users_and_does_not_repeat(self):
         from database import db_list_backup_probe_users, db_mark_backup_bot_verified
 
