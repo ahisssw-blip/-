@@ -358,10 +358,6 @@ async def start_publisher(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             await update.callback_query.answer("هذه الميزة مخصصة لمالك البوت فقط.", show_alert=True)
         return ConversationHandler.END
     if update.callback_query:
-        if update.callback_query.data == "pub:menu":
-            from handlers.admin import push_admin_view_snapshot
-
-            push_admin_view_snapshot(update.callback_query.message, context)
         await update.callback_query.answer()
         await _safe_edit(update.callback_query, "إدارة قنوات النشر والمنشورات:", _menu_keyboard())
     return MENU
@@ -482,10 +478,9 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             )
             context.user_data["publisher_back_state"] = MENU
             return MENU
-        from handlers.admin import edit_admin_panel_message, restore_previous_admin_view
+        from handlers.admin import edit_admin_panel_message
 
-        if not await restore_previous_admin_view(query, context):
-            await edit_admin_panel_message(query, update.effective_user.id)
+        await edit_admin_panel_message(query, update.effective_user.id)
         context.user_data.pop("publisher_draft", None)
         context.user_data.pop("publisher_edit", None)
         context.user_data.pop("publisher_back_state", None)
@@ -494,10 +489,9 @@ async def callback_router(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return ConversationHandler.END
     if data == "pub:admin_back":
         await query.answer()
-        from handlers.admin import edit_admin_panel_message, restore_previous_admin_view
+        from handlers.admin import edit_admin_panel_message
 
-        if not await restore_previous_admin_view(query, context):
-            await edit_admin_panel_message(query, update.effective_user.id)
+        await edit_admin_panel_message(query, update.effective_user.id)
         context.user_data.pop("publisher_draft", None)
         context.user_data.pop("publisher_edit", None)
         context.user_data.pop("publisher_back_state", None)
