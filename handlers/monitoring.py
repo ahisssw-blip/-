@@ -221,7 +221,7 @@ def _monitoring_list_page(page: int, query: str = "") -> tuple[str, InlineKeyboa
         navigation.append(InlineKeyboardButton("التالي ➡️", callback_data=action))
     if navigation:
         keyboard.append(navigation)
-    keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_back")])
+    keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")])
     return "\n".join(lines), InlineKeyboardMarkup(keyboard), page, total
 
 
@@ -339,7 +339,7 @@ async def handle_monitored_callback(update, context, data: str) -> None:
                                 callback_data=back,
                             )
                         ],
-                        [InlineKeyboardButton("🔙 رجوع", callback_data="adm_back")],
+                        [InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")],
                     ]
                 ),
             )
