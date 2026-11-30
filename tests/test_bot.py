@@ -220,6 +220,32 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(database.db_list_referral_channel_notifications(), [])
         self.assertEqual(successful_bot.sent[0][0], 2101)
 
+    def test_backup_bot_verification_is_recorded_and_checked(self):
+        from database import db_is_backup_bot_verified, db_mark_backup_bot_verified
+
+        self.assertFalse(db_is_backup_bot_verified(2201))
+        db_mark_backup_bot_verified(2201)
+        self.assertTrue(db_is_backup_bot_verified(2201))
+        db_mark_backup_bot_verified(2201)
+        with database.db_lock:
+            count = database.get_db().execute(
+                "SELECT COUNT(*) FROM backup_bot_verifications WHERE user_id=?", (2201,)
+            ).fetchone()[0]
+        self.assertEqual(count, 1)
+
+    def test_backup_access_link_and_gate_view(self):
+        import handlers.backup_access as backup_access
+
+        with patch.object(backup_access, "BACKUP_BOT_USERNAME", "helper_bot"):
+            self.assertEqual(
+                backup_access.backup_bot_link(), "https://t.me/helper_bot?start=verify"
+            )
+            text, keyboard = backup_access.backup_required_view()
+        self.assertIn("تفعيل البوت المساعد", text)
+        buttons = [button for row in keyboard.inline_keyboard for button in row]
+        self.assertTrue(any(button.url == "https://t.me/helper_bot?start=verify" for button in buttons))
+        self.assertTrue(any(button.callback_data == "backup:check" for button in buttons))
+
     def test_offer_expiry_is_enforced_before_claim(self):
         offer_id, token_hash = self._new_offer(capacity=5, duration=60)
         expired_at = (
@@ -318,6 +344,25 @@ class BotIntegrationTests(unittest.TestCase):
             any(button.text == "فتح صفحة الدفع" and button.url == url for button in buttons)
         )
         self.assertEqual(database.db_get_offer_claim(claim["id"], 1283)["view_message_id"], 7001)
+
+    def test_offer_callback_edit_timeout_is_handled_as_transient_network_failure(self):
+        from handlers.offers import _safe_edit_callback_text
+        from telegram.error import TimedOut
+
+        class TimeoutQuery(FakeQuery):
+            async def edit_message_text(self, text, **kwargs):
+                raise TimedOut("simulated Telegram timeout")
+
+        query = TimeoutQuery("offer:back:1")
+        result = asyncio.run(
+            _safe_edit_callback_text(
+                SimpleNamespace(bot=FakeBot()),
+                query,
+                "بطاقة عرض تجريبية",
+            )
+        )
+        self.assertIsNone(result)
+        self.assertEqual(query.edits, [])
 
     def test_offer_description_is_saved_shown_and_returns_to_current_payment_card(self):
         from handlers.offers import _claim_card, offer_user_callback
