@@ -1109,9 +1109,16 @@ async def _notify_admins_txid(context, payment: dict) -> None:
             )
 
 
-async def _notify_user_offer_decision(context, payment: dict, approved: bool) -> None:
+async def _notify_user_offer_decision(
+    context, payment: dict, approved: bool, acceptance_type: str = "full"
+) -> None:
     title = html.escape(str(payment.get("offer_title") or "العرض"))
-    if approved:
+    if approved and acceptance_type == "partial":
+        text = f"⏳ تم قبول دفعتك جزئيًا لعرض <b>{title}</b>، واشتراكك الآن قيد المعالجة حتى إكمال الدفع."
+        keyboard = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("⏳ قيد المعالجة", callback_data="subscription_pending")]]
+        )
+    elif approved:
         text = f"✅ تمت الموافقة على دفعتك لعرض <b>{title}</b> وتم تفعيل اشتراكك بنجاح.\n\nاضغط الزر لفتح قائمة القنوات الخاصة."
         keyboard = InlineKeyboardMarkup(
             [[InlineKeyboardButton("🔒 القنوات الخاصة", callback_data="private_channels")]]
@@ -1128,7 +1135,7 @@ async def _notify_user_offer_decision(context, payment: dict, approved: bool) ->
             reply_markup=keyboard,
             disable_web_page_preview=True,
         )
-        if approved:
+        if approved and acceptance_type != "partial":
             claim = db_get_offer_claim(int(payment["claim_id"]), int(payment["user_id"]))
             if claim and claim.get("view_message_id"):
                 chat_id = int(claim.get("view_chat_id") or payment["user_id"])
@@ -1426,6 +1433,7 @@ def _payment_log(offer_id: int, page: int) -> tuple[str, InlineKeyboardMarkup]:
 def _payment_admin_card(payment: dict) -> tuple[str, InlineKeyboardMarkup | None]:
     status_label = {
         "pending": "قيد المراجعة",
+        "partial": "قيد المعالجة",
         "approved": "مقبول",
         "rejected": "مرفوض",
         "awaiting_admin_link": "بانتظار رابط الإدارة",
@@ -1461,9 +1469,15 @@ def _payment_admin_card(payment: dict) -> tuple[str, InlineKeyboardMarkup | None
         rows.append(
             [
                 InlineKeyboardButton(
-                    "✅ قبول وتفعيل VIP", callback_data=f"offer_admin:approve:{payment['id']}"
+                    "✅ قبول كامل — دائم", callback_data=f"offer_admin:approve_full:{payment['id']}"
                 ),
                 InlineKeyboardButton("❌ رفض", callback_data=f"offer_admin:reject:{payment['id']}"),
+            ]
+        )
+        rows.append(
+            [
+                InlineKeyboardButton("🗓 قبول مؤقت — شهر", callback_data=f"offer_admin:approve_temporary:{payment['id']}"),
+                InlineKeyboardButton("⏳ قبول جزئي", callback_data=f"offer_admin:approve_partial:{payment['id']}"),
             ]
         )
     elif payment["status"] == "awaiting_admin_link":
@@ -1708,7 +1722,32 @@ async def offer_admin_callback(
                         disable_web_page_preview=True,
                     )
                     await query.edit_message_reply_markup(reply_markup=None)
-        elif action in {"approve", "reject"} and len(parts) == 3:
+        elif action.startswith("approve_") and len(parts) == 3:
+            payment_id = int(parts[2])
+            acceptance_type = action.removeprefix("approve_")
+            payment = db_get_offer_payment(payment_id)
+            if not payment:
+                return True
+            if acceptance_type == "partial":
+                context.user_data["offer_admin_flow"] = {
+                    "kind": "offer_partial_acceptance",
+                    "payment_id": payment_id,
+                }
+                await _safe_edit_callback_text(
+                    context,
+                    query,
+                    f"أدخل بيانات القبول الجزئي لطلب العرض #{payment_id} بالصيغة:\nالمبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية\n\nمثال: 10;5;USD;دفعة أولى",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"offer_admin:payment:{payment_id}")]]),
+                )
+                return True
+            if not db_decide_offer_payment(payment_id, True, actor_id=update.effective_user.id, acceptance_type=acceptance_type):
+                await query.answer("هذا الطلب لم يعد معلقاً، ربما عولج سابقاً.", show_alert=True)
+                return True
+            updated = db_get_offer_payment(payment_id)
+            await _notify_user_offer_decision(context, updated, True)
+            card, keyboard = _payment_admin_card(updated)
+            await _safe_edit_callback_text(context, query, card + "\n\n✅ تم تسجيل قرار القبول.", reply_markup=keyboard, parse_mode=ParseMode.HTML)
+        elif action == "reject" and len(parts) == 3:
             payment_id = int(parts[2])
             payment = db_get_offer_payment(payment_id)
             if not payment:
@@ -2032,6 +2071,32 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
             keyboard,
             ParseMode.HTML,
         )
+        return True
+    if kind == "offer_partial_acceptance":
+        values = [part.strip() for part in text.split(";", 3)]
+        if len(values) < 3 or not values[0] or not values[1] or len(values[0]) > 40 or len(values[1]) > 40:
+            await _edit_admin_prompt(context, flow, "الصيغة غير صحيحة. استخدم: المبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية")
+            return True
+        note = values[3] if len(values) == 4 else ""
+        payment_id = int(flow["payment_id"])
+        if not db_decide_offer_payment(
+            payment_id,
+            True,
+            actor_id=update.effective_user.id,
+            acceptance_type="partial",
+            paid_amount=values[0],
+            remaining_amount=values[1],
+            currency=values[2],
+            note=note,
+        ):
+            context.user_data.pop("offer_admin_flow", None)
+            await _replace_admin_current_card(context, update.effective_user.id, "تم اتخاذ قرار بهذا الطلب مسبقاً.", InlineKeyboardMarkup([[InlineKeyboardButton("فتح الطلب", callback_data=f"offer_admin:payment:{payment_id}")]]))
+            return True
+        context.user_data.pop("offer_admin_flow", None)
+        payment = db_get_offer_payment(payment_id)
+        await _notify_user_offer_decision(context, payment, True, acceptance_type="partial")
+        card, keyboard = _payment_admin_card(payment)
+        await _replace_admin_current_card(context, update.effective_user.id, card + "\n\n⏳ تم قبول الدفعة جزئيًا ووضع الاشتراك قيد المعالجة.", keyboard, ParseMode.HTML)
         return True
     if kind == "offer_reject":
         payment_id = int(flow["payment_id"])
