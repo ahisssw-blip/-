@@ -154,7 +154,7 @@ def _view_keyboard(
         keyboard.append(
             [InlineKeyboardButton("📬 قائمة المحادثات", callback_data="adm_conversations:0")]
         )
-        keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_back")])
+        keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")])
     return InlineKeyboardMarkup(keyboard)
 
 
@@ -322,7 +322,7 @@ async def _show_admin_conversations(query, page: int = 0, search: str = "") -> N
         )
     if navigation:
         keyboard.append(navigation)
-    keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_back")])
+    keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")])
     await query.edit_message_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
 
 
