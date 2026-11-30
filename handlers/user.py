@@ -77,6 +77,7 @@ from handlers.offers import (
     start_offer_from_deeplink,
 )
 from utils.anti_spam import is_spamming, spam_warned, SPAM_MUTE_SECONDS
+from handlers.backup_access import handle_backup_callback, require_backup_verification
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,9 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if is_user_banned(user.id):
         await update.message.reply_text(TEXT["banned_notice"])
+        return
+
+    if not await require_backup_verification(update, context):
         return
 
     if context.args and await start_offer_from_deeplink(update, context, context.args[0]):
@@ -715,6 +719,8 @@ async def _safe_query_answer(query, *args, **kwargs):
 async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data or ""
+    if await handle_backup_callback(update, context):
+        return
     if data.startswith("ref:") and await handle_referral_callback(update, context):
         return
     user = update.effective_user
@@ -756,6 +762,8 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("admin_action", None)
     if is_user_banned(user.id):
         await _safe_query_answer(query, "عذراً .. حاول في وقت آخر.", show_alert=True)
+        return
+    if not await require_backup_verification(update, context):
         return
     admin_answers_callback = user.id in ADMIN_IDS and (
         data == "adm_stats"
@@ -1116,6 +1124,8 @@ def resolve_admin_target_id(message, text: str) -> int | None:
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
+    if user and not await require_backup_verification(update, context):
+        return
     text = update.message.text or update.message.caption or ""
     if not isinstance(text, str):
         text = ""
