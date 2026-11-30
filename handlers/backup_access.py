@@ -5,20 +5,20 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import ApplicationHandlerStop
 
 from config import ADMIN_IDS, BACKUP_BOT_TOKEN, BACKUP_BOT_USERNAME
-from database import db_is_backup_bot_verified
+from database import db_create_backup_resume_token, db_is_backup_bot_verified
 
 BACKUP_CHECK_CALLBACK = "backup:check"
 
 
-def backup_bot_link() -> str | None:
+def backup_bot_link(start_payload: str = "verify") -> str | None:
     username = BACKUP_BOT_USERNAME.strip().lstrip("@")
     if not username:
         return None
-    return f"https://t.me/{username}?start=verify"
+    return f"https://t.me/{username}?start={start_payload}"
 
 
-def backup_required_view() -> tuple[str, InlineKeyboardMarkup]:
-    link = backup_bot_link()
+def backup_required_view(link: str | None = None) -> tuple[str, InlineKeyboardMarkup]:
+    link = link or backup_bot_link()
     rows = []
     if link:
         rows.append([InlineKeyboardButton("🤖 تفعيل البوت المساعد", url=link)])
@@ -33,8 +33,30 @@ def backup_required_view() -> tuple[str, InlineKeyboardMarkup]:
     return text, InlineKeyboardMarkup(rows)
 
 
+def _resume_payload(update, context) -> dict | None:
+    query = getattr(update, "callback_query", None)
+    if query and getattr(query, "data", None) and query.data != BACKUP_CHECK_CALLBACK:
+        return {"kind": "callback", "data": str(query.data)}
+    message = getattr(update, "effective_message", None)
+    args = getattr(context, "args", None) or []
+    if message and not args:
+        text = str(getattr(message, "text", "") or "").strip()
+        parts = text.split(maxsplit=1)
+        if parts and parts[0].split("@", 1)[0] == "/start" and len(parts) == 2:
+            args = [parts[1].strip()]
+    if message and args and str(args[0]) not in {"verify", "resume"} and not str(args[0]).startswith("resume_"):
+        return {"kind": "start", "arg": str(args[0])}
+    return None
+
+
 async def show_backup_required(update, context) -> None:
-    text, markup = backup_required_view()
+    user = getattr(update, "effective_user", None)
+    payload = _resume_payload(update, context) if user else None
+    link = backup_bot_link()
+    if payload:
+        token = db_create_backup_resume_token(int(user.id), payload)
+        link = backup_bot_link(f"verify_{token}")
+    text, markup = backup_required_view(link)
     query = getattr(update, "callback_query", None)
     try:
         if query:
