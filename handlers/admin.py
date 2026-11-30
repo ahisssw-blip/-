@@ -1361,10 +1361,15 @@ def _admin_clicked_button_text(message, callback_data: str) -> str:
 
 
 def _admin_button_is_back(message, callback_data: str) -> bool:
+    """Recognize only legacy generic admin back callbacks.
+
+    Section-specific callbacks can have a label containing «رجوع» or «إلغاء»
+    while their callback data points to a fresh DB-backed view. Treating the
+    label as a generic back action used to intercept that explicit destination.
+    """
     if callback_data in {"adm_back", "adm_main"}:
         return True
-    label = _admin_clicked_button_text(message, callback_data)
-    return any(word in label for word in ("رجوع", "العودة", "عودة", "إلغاء"))
+    return False
 
 
 async def _restore_previous_admin_view(query, context) -> bool:
@@ -1583,9 +1588,10 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             "offer_admin_flow",
         ):
             context.user_data.pop(key, None)
-        if await _restore_previous_admin_view(query, context):
-            return
         if data in {"adm_back", "adm_main"}:
+            # A snapshot may contain a pre-mutation state (for example, an
+            # unbanned user). Always rebuild the panel from current DB values.
+            context.user_data.pop("admin_navigation_stack", None)
             await edit_admin_panel_message(query, update.effective_user.id)
             return
     elif not support_in_place_callback:
