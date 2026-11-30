@@ -80,10 +80,15 @@ async def backup_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return
     db_mark_backup_bot_verified(int(user.id))
     primary_username = PRIMARY_BOT_USERNAME
+    resume_token = None
+    args = getattr(context, "args", None) or []
+    if args and str(args[0]).startswith("verify_"):
+        resume_token = str(args[0])[len("verify_") :]
     keyboard = None
-    if primary_username:
+    if PRIMARY_BOT_USERNAME:
+        start_arg = f"resume_{resume_token}" if resume_token else "start"
         keyboard = InlineKeyboardMarkup(
-            [[InlineKeyboardButton("↩️ العودة إلى البوت الأساسي", url=f"https://t.me/{primary_username}")]]
+            [[InlineKeyboardButton("↩️ العودة إلى البوت الأساسي", url=f"https://t.me/{primary_username}?start={start_arg}")]]
         )
     await update.effective_message.reply_text(
         "✅ تم تفعيل البوت المساعد بنجاح.\n\n"
