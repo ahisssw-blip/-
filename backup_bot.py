@@ -12,7 +12,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import Forbidden, RetryAfter, TelegramError, TimedOut
 from telegram.ext import Application, CommandHandler, ContextTypes
 
-from config import BACKUP_BOT_TOKEN, PRIMARY_BOT_USERNAME
+from config import BACKUP_BOT_ENABLED, BACKUP_BOT_TOKEN, PRIMARY_BOT_USERNAME
 from database import (
     close_db,
     db_count_backup_probe_users,
@@ -56,6 +56,9 @@ def _batch_size(backlog: int, now: datetime.datetime) -> int:
 
 async def daily_backup_probe_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Probe oldest-due users; transient failures remain due for a later retry."""
+    if not BACKUP_BOT_ENABLED:
+        return
+
     now = datetime.datetime.now(datetime.timezone.utc)
     limit = _batch_size(db_count_backup_probe_users(), now)
     if not limit:
