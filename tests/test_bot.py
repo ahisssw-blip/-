@@ -301,6 +301,40 @@ class BotIntegrationTests(unittest.TestCase):
         with patch.object(backup_bot, "_batch_size", return_value=1):
             asyncio.run(backup_bot.daily_backup_probe_job(context))
         self.assertEqual([int(r["user_id"]) for r in database.db_list_backup_probe_users(limit=1)], [2601])
+
+    def test_backup_resume_token_is_user_bound_and_one_time(self):
+        token = database.db_create_backup_resume_token(2701, {"kind": "callback", "data": "private_sub"})
+        self.assertIsNone(database.db_consume_backup_resume_token(token, 2702))
+        self.assertEqual(
+            database.db_consume_backup_resume_token(token, 2701),
+            {"kind": "callback", "data": "private_sub"},
+        )
+        self.assertIsNone(database.db_consume_backup_resume_token(token, 2701))
+
+    def test_backup_resume_token_expiry_is_rejected(self):
+        token = database.db_create_backup_resume_token(2703, {"kind": "callback", "data": "private_sub"})
+        with database.db_lock:
+            database.get_db().execute(
+                "UPDATE backup_resume_tokens SET expires_at=?",
+                ((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)).isoformat(),),
+            )
+            database.get_db().commit()
+        self.assertIsNone(database.db_consume_backup_resume_token(token, 2703))
+
+    def test_backup_resume_offer_restores_existing_claim_without_duplicate(self):
+        import handlers.offers as offers
+
+        offer_id, token_hash = self._new_offer(capacity=2)
+        _, claim, result = database.db_claim_offer(token_hash, 2704)
+        self.assertEqual(result, "claimed")
+        update = SimpleNamespace(effective_user=FakeUser(2704), effective_message=FakeMessage())
+        context = SimpleNamespace(user_data={}, bot=FakeBot())
+        asyncio.run(offers.restore_offer_resume(update, context, f"offer:back:{claim['id']}"))
+        with database.db_lock:
+            count = database.get_db().execute(
+                "SELECT COUNT(*) FROM offer_claims WHERE offer_id=? AND user_id=?", (offer_id, 2704)
+            ).fetchone()[0]
+        self.assertEqual(count, 1)
     def test_offer_expiry_is_enforced_before_claim(self):
         offer_id, token_hash = self._new_offer(capacity=5, duration=60)
         expired_at = (
