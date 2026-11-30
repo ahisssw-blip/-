@@ -11,7 +11,7 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import Forbidden, RetryAfter, TelegramError, TimedOut
 from telegram.ext import Application, CommandHandler, ContextTypes
 
-from config import BACKUP_BOT_TOKEN, PRIMARY_BOT_USERNAME
+from config import BACKUP_BOT_TOKEN, PRIMARY_BOT_USERNAME, normalize_bot_username
 from database import (
     close_db,
     db_count_backup_probe_users,
@@ -79,13 +79,14 @@ async def backup_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if not user or not update.effective_message:
         return
     db_mark_backup_bot_verified(int(user.id))
-    primary_username = PRIMARY_BOT_USERNAME
+    primary_username = normalize_bot_username(PRIMARY_BOT_USERNAME)
     resume_token = None
     args = getattr(context, "args", None) or []
     if args and str(args[0]).startswith("verify_"):
         resume_token = str(args[0])[len("verify_") :]
+    logger.info("Backup start handled for user_id=%s resume=%s", int(user.id), bool(resume_token))
     keyboard = None
-    if PRIMARY_BOT_USERNAME:
+    if primary_username:
         start_arg = f"resume_{resume_token}" if resume_token else "start"
         keyboard = InlineKeyboardMarkup(
             [[InlineKeyboardButton("↩️ العودة إلى البوت الأساسي", url=f"https://t.me/{primary_username}?start={start_arg}")]]
