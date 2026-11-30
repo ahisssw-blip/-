@@ -1,5 +1,8 @@
 """Primary-bot access gate backed by a separate helper bot."""
 
+import logging
+from urllib.parse import urlparse
+
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import ApplicationHandlerStop
@@ -8,10 +11,19 @@ from config import ADMIN_IDS, BACKUP_BOT_TOKEN, BACKUP_BOT_USERNAME
 from database import db_create_backup_resume_token, db_is_backup_bot_verified
 
 BACKUP_CHECK_CALLBACK = "backup:check"
+logger = logging.getLogger(__name__)
+
+
+def normalize_bot_username(value: str | None) -> str:
+    """Normalize locally so an older deployed config.py remains compatible."""
+    raw = str(value or "").strip()
+    if "://" in raw:
+        raw = urlparse(raw).path
+    return raw.split("?", 1)[0].split("#", 1)[0].strip("/").lstrip("@")
 
 
 def backup_bot_link(start_payload: str = "verify") -> str | None:
-    username = BACKUP_BOT_USERNAME.strip().lstrip("@")
+    username = normalize_bot_username(BACKUP_BOT_USERNAME)
     if not username:
         return None
     return f"https://t.me/{username}?start={start_payload}"
@@ -56,6 +68,7 @@ async def show_backup_required(update, context) -> None:
     if payload:
         token = db_create_backup_resume_token(int(user.id), payload)
         link = backup_bot_link(f"verify_{token}")
+        logger.info("Saved backup resume route for user_id=%s kind=%s", int(user.id), payload.get("kind"))
     text, markup = backup_required_view(link)
     query = getattr(update, "callback_query", None)
     try:
