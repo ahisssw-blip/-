@@ -164,6 +164,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         payload = db_consume_backup_resume_token(
             str(context.args[0])[len("resume_") :], int(user.id)
         )
+        logger.info("Backup resume received for user_id=%s valid=%s", int(user.id), bool(payload))
         if payload and await _restore_backup_resume(update, context, payload):
             return
         if not payload:
