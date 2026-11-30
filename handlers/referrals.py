@@ -21,6 +21,8 @@ def _keyboard(
     rows = []
     if invite:
         rows.append([InlineKeyboardButton("📋 نسخ رابط الدعوة", copy_text=CopyTextButton(text=invite))])
+    elif settings.get("enabled") and settings.get("channel_id"):
+        rows.append([InlineKeyboardButton("🔗 إنشاء رابط الدعوة", callback_data="ref:create")])
     rows += [
         [InlineKeyboardButton("🎁 طلب اشتراك مجاني", callback_data="ref:request")],
         [InlineKeyboardButton("🔄 تحديث", callback_data="ref:refresh")],
@@ -113,6 +115,7 @@ async def create_invite(update, context):
         return
     existing = db.db_get_user_invite_link(update.effective_user.id, int(cid))
     if existing:
+        await update.callback_query.answer("الرابط موجود لديك بالفعل.")
         await show_referrals(update, context)
         return
     try:
@@ -129,6 +132,7 @@ async def create_invite(update, context):
             "تعذر إنشاء الرابط من Telegram. لم يتم حفظ أي رابط.", show_alert=True
         )
         return
+    await update.callback_query.answer("✅ تم إنشاء رابط الدعوة وحفظه.")
     await show_referrals(update, context)
 
 
