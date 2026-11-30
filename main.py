@@ -15,7 +15,7 @@ from copy import copy
 from logging.handlers import RotatingFileHandler
 from config import ADMIN_IDS, BASE_DIR, CFG, TOKEN, validate_config
 from database import init_db, close_db
-from telegram import BotCommand, BotCommandScopeChat
+from telegram import BotCommand, BotCommandScopeChat, Update
 from telegram.constants import ParseMode
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import (
@@ -25,8 +25,10 @@ from telegram.ext import (
     MessageHandler,
     ChatMemberHandler,
     ChatJoinRequestHandler,
+    TypeHandler,
     filters,
 )
+from handlers.backup_access import backup_access_gate
 
 from handlers.admin import (
     cmd_admin,
@@ -291,6 +293,7 @@ def main():
 
     app = Application.builder().token(TOKEN).post_init(post_init).build()
     app.add_error_handler(global_error_handler)
+    app.add_handler(TypeHandler(Update, backup_access_gate), group=-1)
 
     # Register the publisher conversation before generic messages/callbacks so its steps are consumed first.
     app.add_handler(build_publisher_conversation())
