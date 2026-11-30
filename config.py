@@ -135,6 +135,7 @@ def load_single_private_channels() -> list[dict[str, str]]:
 CFG = load_config()
 TOKEN = str(CFG.get("TOKEN") or "")
 BACKUP_BOT_TOKEN = str(os.environ.get("BACKUP_BOT_TOKEN", CFG.get("BACKUP_BOT_TOKEN", "")) or "")
+BACKUP_BOT_ENABLED = os.environ.get("BACKUP_BOT_ENABLED", "1").strip() == "1"
 BACKUP_BOT_USERNAME = normalize_bot_username(
     os.environ.get("BACKUP_BOT_USERNAME", CFG.get("BACKUP_BOT_USERNAME", ""))
 )
