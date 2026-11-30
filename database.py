@@ -348,6 +348,11 @@ def init_db() -> None:
                 free_duration_days INTEGER NOT NULL DEFAULT 30,
                 updated_at TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS backup_bot_verifications (
+                user_id INTEGER PRIMARY KEY,
+                verified_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','revoked'))
+            );
             CREATE TABLE IF NOT EXISTS referral_invite_links (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 referrer_user_id INTEGER NOT NULL,
@@ -4567,6 +4572,29 @@ def db_set_subscription_payment_status(
             },
         )
         conn.commit()
+
+
+# Backup-bot verification. The primary bot uses this gate without storing the backup token.
+def db_mark_backup_bot_verified(user_id: int) -> None:
+    now = _utc_now()
+    with db_lock:
+        conn = get_db()
+        conn.execute(
+            """INSERT INTO backup_bot_verifications(user_id,verified_at,status)
+               VALUES (?,?, 'active')
+               ON CONFLICT(user_id) DO UPDATE SET verified_at=excluded.verified_at,status='active'""",
+            (int(user_id), now),
+        )
+        conn.commit()
+
+
+def db_is_backup_bot_verified(user_id: int) -> bool:
+    with db_lock:
+        row = get_db().execute(
+            "SELECT 1 FROM backup_bot_verifications WHERE user_id=? AND status='active'",
+            (int(user_id),),
+        ).fetchone()
+        return row is not None
 
 
 # Referral/free-subscription APIs. These deliberately derive points from referral rows,
