@@ -123,6 +123,13 @@ def load_single_private_channels() -> list[dict[str, str]]:
 
 CFG = load_config()
 TOKEN = str(CFG.get("TOKEN") or "")
+BACKUP_BOT_TOKEN = str(os.environ.get("BACKUP_BOT_TOKEN", CFG.get("BACKUP_BOT_TOKEN", "")) or "")
+BACKUP_BOT_USERNAME = str(
+    os.environ.get("BACKUP_BOT_USERNAME", CFG.get("BACKUP_BOT_USERNAME", "")) or ""
+).lstrip("@").strip()
+PRIMARY_BOT_USERNAME = str(
+    os.environ.get("PRIMARY_BOT_USERNAME", CFG.get("PRIMARY_BOT_USERNAME", "")) or ""
+).lstrip("@").strip()
 _admin_ids = CFG.get("ADMIN_IDS", [])
 if not isinstance(_admin_ids, list):
     logger.warning("ADMIN_IDS must be a list; using an empty admin list")
