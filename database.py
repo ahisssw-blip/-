@@ -351,6 +351,8 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS backup_bot_verifications (
                 user_id INTEGER PRIMARY KEY,
                 verified_at TEXT NOT NULL,
+                last_probe_at TEXT,
+                probe_claimed_at TEXT,
                 status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','revoked'))
             );
             CREATE TABLE IF NOT EXISTS referral_invite_links (
@@ -539,6 +541,8 @@ def init_db() -> None:
         # Migrate databases created by earlier bot versions or partially initialized.
         for column, declaration in (("is_blocked", "INTEGER DEFAULT 0"),):
             _ensure_column(conn, "users", column, declaration)
+        _ensure_column(conn, "backup_bot_verifications", "last_probe_at", "TEXT")
+        _ensure_column(conn, "backup_bot_verifications", "probe_claimed_at", "TEXT")
         for column, declaration in (
             ("phone", "TEXT"),
             ("updated_at", "TEXT"),
@@ -4580,8 +4584,8 @@ def db_mark_backup_bot_verified(user_id: int) -> None:
     with db_lock:
         conn = get_db()
         conn.execute(
-            """INSERT INTO backup_bot_verifications(user_id,verified_at,status)
-               VALUES (?,?, 'active')
+            """INSERT INTO backup_bot_verifications(user_id,verified_at,last_probe_at,status)
+               VALUES (?, ?, NULL, 'active')
                ON CONFLICT(user_id) DO UPDATE SET verified_at=excluded.verified_at,status='active'""",
             (int(user_id), now),
         )
@@ -4595,6 +4599,71 @@ def db_is_backup_bot_verified(user_id: int) -> bool:
             (int(user_id),),
         ).fetchone()
         return row is not None
+
+
+def db_count_backup_probe_users(now: str | None = None) -> int:
+    """Count active users due for a probe, including expired abandoned claims."""
+    current = datetime.datetime.fromisoformat(now) if now else datetime.datetime.now(datetime.timezone.utc)
+    cutoff = (current - datetime.timedelta(hours=24)).isoformat()
+    claim_cutoff = (current - datetime.timedelta(minutes=10)).isoformat()
+    with db_lock:
+        return int(get_db().execute(
+            """SELECT COUNT(*) FROM backup_bot_verifications
+               WHERE status='active'
+                 AND (last_probe_at IS NULL OR last_probe_at <= ?)
+                 AND (probe_claimed_at IS NULL OR probe_claimed_at <= ?)""",
+            (cutoff, claim_cutoff),
+        ).fetchone()[0])
+
+
+def db_list_backup_probe_users(limit: int = 100, now: str | None = None) -> list[sqlite3.Row]:
+    """Claim the oldest-due active users for one batch of probes atomically."""
+    current = datetime.datetime.fromisoformat(now) if now else datetime.datetime.now(datetime.timezone.utc)
+    current_text = current.isoformat()
+    cutoff = (current - datetime.timedelta(hours=24)).isoformat()
+    claim_cutoff = (current - datetime.timedelta(minutes=10)).isoformat()
+    safe_limit = max(1, min(int(limit), 500))
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        rows = conn.execute(
+            """SELECT user_id FROM backup_bot_verifications
+               WHERE status='active'
+                 AND (last_probe_at IS NULL OR last_probe_at <= ?)
+                 AND (probe_claimed_at IS NULL OR probe_claimed_at <= ?)
+               ORDER BY CASE WHEN last_probe_at IS NULL THEN 0 ELSE 1 END,
+                        last_probe_at, user_id LIMIT ?""",
+            (cutoff, claim_cutoff, safe_limit),
+        ).fetchall()
+        if rows:
+            ids = [int(row["user_id"]) for row in rows]
+            placeholders = ",".join("?" for _ in ids)
+            conn.execute(
+                f"UPDATE backup_bot_verifications SET probe_claimed_at=? WHERE user_id IN ({placeholders})",
+                [current_text, *ids],
+            )
+        conn.commit()
+        return rows
+
+
+def db_mark_backup_probe(user_id: int, blocked: bool = False) -> None:
+    now = _utc_now()
+    with db_lock:
+        get_db().execute(
+            "UPDATE backup_bot_verifications SET last_probe_at=?, probe_claimed_at=NULL, status=? WHERE user_id=?",
+            (now, "revoked" if blocked else "active", int(user_id)),
+        )
+        get_db().commit()
+
+
+def db_release_backup_probe(user_id: int) -> None:
+    """Release a temporary claim after a retryable Telegram failure."""
+    with db_lock:
+        get_db().execute(
+            "UPDATE backup_bot_verifications SET probe_claimed_at=NULL WHERE user_id=? AND status='active'",
+            (int(user_id),),
+        )
+        get_db().commit()
 
 
 # Referral/free-subscription APIs. These deliberately derive points from referral rows,
