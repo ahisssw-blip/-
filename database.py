@@ -1,8 +1,10 @@
 """SQLite storage and schema migration helpers for the bot."""
 
 import datetime
+import hashlib
 import json
 import logging
+import secrets
 import sqlite3
 import threading
 from pathlib import Path
@@ -355,6 +357,16 @@ def init_db() -> None:
                 probe_claimed_at TEXT,
                 status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','revoked'))
             );
+            CREATE TABLE IF NOT EXISTS backup_resume_tokens (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_backup_resume_tokens_user
+                ON backup_resume_tokens(user_id, expires_at, used_at);
             CREATE TABLE IF NOT EXISTS referral_invite_links (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 referrer_user_id INTEGER NOT NULL,
@@ -3426,6 +3438,20 @@ def db_get_offer_by_token(token_hash: str) -> dict[str, Any] | None:
         return dict(row) if row else None
 
 
+def db_get_offer_claim_by_token(token_hash: str, user_id: int) -> dict[str, Any] | None:
+    """Return an existing claim for a user without reserving a new slot."""
+    with db_lock:
+        row = get_db().execute(
+            """SELECT o.*, c.id AS claim_id, c.user_id AS claim_user_id,
+                      c.claimed_at, c.expires_at AS claim_expires_at, c.status AS claim_status
+               FROM offers o JOIN offer_claims c ON c.offer_id=o.id
+              WHERE o.token_hash=? AND c.user_id=?
+              ORDER BY c.id DESC LIMIT 1""",
+            (str(token_hash), int(user_id)),
+        ).fetchone()
+        return dict(row) if row else None
+
+
 def db_list_offers(limit: int = 6, offset: int = 0) -> list[sqlite3.Row]:
     with db_lock:
         return (
@@ -4664,6 +4690,69 @@ def db_release_backup_probe(user_id: int) -> None:
             (int(user_id),),
         )
         get_db().commit()
+
+
+def db_create_backup_resume_token(
+    user_id: int, payload: dict[str, Any], ttl_seconds: int = 86400
+) -> str:
+    """Create an opaque, one-time resume token; payload never enters the URL."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    expires = now + datetime.timedelta(seconds=max(60, int(ttl_seconds)))
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with db_lock:
+        get_db().execute(
+            """INSERT INTO backup_resume_tokens
+               (token_hash,user_id,payload_json,created_at,expires_at)
+               VALUES (?,?,?,?,?)""",
+            (
+                token_hash,
+                int(user_id),
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                now.isoformat(),
+                expires.isoformat(),
+            ),
+        )
+        get_db().commit()
+    return token
+
+
+def db_consume_backup_resume_token(token: str, user_id: int) -> dict[str, Any] | None:
+    """Consume a token exactly once and only for its original Telegram user."""
+    if not token or len(token) > 256:
+        return None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with db_lock:
+        conn = get_db()
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT * FROM backup_resume_tokens WHERE token_hash=? AND user_id=? AND used_at IS NULL",
+            (token_hash, int(user_id)),
+        ).fetchone()
+        if row is None:
+            conn.commit()
+            return None
+        try:
+            expires_at = datetime.datetime.fromisoformat(str(row["expires_at"]))
+        except (TypeError, ValueError):
+            expires_at = now
+        if expires_at <= now:
+            conn.commit()
+            return None
+        cursor = conn.execute(
+            "UPDATE backup_resume_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL",
+            (now.isoformat(), token_hash),
+        )
+        if cursor.rowcount != 1:
+            conn.commit()
+            return None
+        conn.commit()
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            payload = {}
+        return payload if isinstance(payload, dict) else {}
 
 
 # Referral/free-subscription APIs. These deliberately derive points from referral rows,
