@@ -246,6 +246,61 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertTrue(any(button.url == "https://t.me/helper_bot?start=verify" for button in buttons))
         self.assertTrue(any(button.callback_data == "backup:check" for button in buttons))
 
+    def test_backup_probe_queue_claims_oldest_users_and_does_not_repeat(self):
+        from database import db_list_backup_probe_users, db_mark_backup_bot_verified
+
+        for user_id in (2301, 2302, 2303):
+            db_mark_backup_bot_verified(user_id)
+        first = db_list_backup_probe_users(limit=2)
+        self.assertEqual([int(row["user_id"]) for row in first], [2301, 2302])
+        self.assertEqual([int(row["user_id"]) for row in db_list_backup_probe_users(limit=2)], [2303])
+
+    def test_backup_probe_transient_release_allows_retry(self):
+        from database import (
+            db_list_backup_probe_users,
+            db_mark_backup_bot_verified,
+            db_release_backup_probe,
+        )
+
+        db_mark_backup_bot_verified(2401)
+        self.assertEqual([int(r["user_id"]) for r in db_list_backup_probe_users(limit=1)], [2401])
+        db_release_backup_probe(2401)
+        self.assertEqual([int(r["user_id"]) for r in db_list_backup_probe_users(limit=1)], [2401])
+
+    def test_backup_probe_job_marks_forbidden_and_deletes_successful_probe(self):
+        import backup_bot
+        from telegram.error import Forbidden
+
+        class ProbeBot(FakeBot):
+            async def send_message(self, chat_id, **kwargs):
+                if chat_id == 2501:
+                    raise Forbidden("blocked")
+                return await super().send_message(chat_id, **kwargs)
+
+        database.db_mark_backup_bot_verified(2501)
+        database.db_mark_backup_bot_verified(2502)
+        bot = ProbeBot()
+        context = SimpleNamespace(bot=bot)
+        with patch.object(backup_bot, "_batch_size", return_value=2):
+            asyncio.run(backup_bot.daily_backup_probe_job(context))
+        self.assertFalse(database.db_is_backup_bot_verified(2501))
+        self.assertEqual(database.db_list_backup_probe_users(limit=2), [])
+        self.assertEqual([chat_id for chat_id, _ in bot.sent], [2502])
+        self.assertEqual(len(bot.deleted), 1)
+
+    def test_backup_probe_job_releases_temporary_error_for_retry(self):
+        import backup_bot
+        from telegram.error import TimedOut
+
+        class TimeoutBot(FakeBot):
+            async def send_message(self, chat_id, **kwargs):
+                raise TimedOut("temporary")
+
+        database.db_mark_backup_bot_verified(2601)
+        context = SimpleNamespace(bot=TimeoutBot())
+        with patch.object(backup_bot, "_batch_size", return_value=1):
+            asyncio.run(backup_bot.daily_backup_probe_job(context))
+        self.assertEqual([int(r["user_id"]) for r in database.db_list_backup_probe_users(limit=1)], [2601])
     def test_offer_expiry_is_enforced_before_claim(self):
         offer_id, token_hash = self._new_offer(capacity=5, duration=60)
         expired_at = (
