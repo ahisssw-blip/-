@@ -190,6 +190,7 @@ async def handle_referral_callback(update, context) -> bool:
         )
         return True
     if data == "ref:refresh":
+        await query.answer("✅ تم تحديث البيانات.")
         await show_referrals(update, context)
         return True
     if data == "ref:create":
