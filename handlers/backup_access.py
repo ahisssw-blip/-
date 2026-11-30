@@ -100,7 +100,7 @@ async def require_backup_verification(update, context) -> bool:
     user = getattr(update, "effective_user", None)
     if not user or int(user.id) in ADMIN_IDS:
         return True
-    if not backup_bot_link() or not BACKUP_BOT_TOKEN:
+    if not BACKUP_BOT_ENABLED or not backup_bot_link() or not BACKUP_BOT_TOKEN:
         # Safe default: do not lock users until the helper bot username is configured.
         return True
     if db_is_backup_bot_verified(int(user.id)):
@@ -131,7 +131,12 @@ async def backup_access_gate(update, context) -> None:
     query = getattr(update, "callback_query", None)
     if query and query.data == BACKUP_CHECK_CALLBACK:
         return
-    if not backup_bot_link() or not BACKUP_BOT_TOKEN or db_is_backup_bot_verified(int(user.id)):
+    if (
+        not BACKUP_BOT_ENABLED
+        or not backup_bot_link()
+        or not BACKUP_BOT_TOKEN
+        or db_is_backup_bot_verified(int(user.id))
+    ):
         return
     await show_backup_required(update, context)
     raise ApplicationHandlerStop
