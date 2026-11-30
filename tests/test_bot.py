@@ -198,6 +198,18 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(database.db_get_user_invite_link(2001, -1001)["invite_link"], "https://t.me/+ref-one")
         self.assertEqual(database.db_get_referral_settings()["channel_id"], -1002)
 
+    def test_referral_refresh_answers_with_success_notice_and_rebuilds_view(self):
+        from handlers.referrals import handle_referral_callback
+
+        query = FakeQuery("ref:refresh")
+        update = SimpleNamespace(callback_query=query, effective_user=FakeUser(2001))
+        handled = asyncio.run(handle_referral_callback(update, SimpleNamespace()))
+
+        self.assertTrue(handled)
+        self.assertEqual(query.answers, [(("✅ تم تحديث البيانات.",), {})])
+        self.assertEqual(len(query.edits), 1)
+        self.assertIn("اشتراك مجاني بالدعوات", query.edits[0][0])
+
     def test_referral_channel_notification_retries_after_telegram_failure(self):
         from handlers.referrals import referral_channel_notification_job
 
