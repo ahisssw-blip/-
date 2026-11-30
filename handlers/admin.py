@@ -1435,24 +1435,28 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             f"طلبات الاشتراك المعلقة: {len(pending)}\n\n"
             "لا تُمنح الاشتراكات دون موافقة صريحة من الأدمن."
         )
-        await query.edit_message_text(
-            text,
-            reply_markup=InlineKeyboardMarkup(
-                [
-                    [InlineKeyboardButton(
-                        "⏸ تعطيل النظام" if settings["enabled"] else "▶️ تفعيل النظام",
-                        callback_data="adm_ref_toggle",
-                    )],
-                    [InlineKeyboardButton("📡 اختيار قناة الدعوات", callback_data="adm_ref_channels")],
-                    [InlineKeyboardButton("📥 طلبات الانضمام الجديدة", callback_data="adm_ref_join_requests")],
-                    [InlineKeyboardButton("⏱ تعديل مدة التحقق", callback_data="adm_ref_setting:count_hours")],
-                    [InlineKeyboardButton("🎯 تعديل النقاط المطلوبة", callback_data="adm_ref_setting:points_required")],
-                    [InlineKeyboardButton("📅 تعديل مدة الاشتراك", callback_data="adm_ref_setting:free_duration_days")],
-                    [InlineKeyboardButton("🔄 تحديث", callback_data="adm_referrals")],
-                    [InlineKeyboardButton("🔙 لوحة الإدارة", callback_data="adm_main")],
-                ]
-            ),
+        markup = InlineKeyboardMarkup(
+            [
+                [InlineKeyboardButton(
+                    "⏸ تعطيل النظام" if settings["enabled"] else "▶️ تفعيل النظام",
+                    callback_data="adm_ref_toggle",
+                )],
+                [InlineKeyboardButton("📡 اختيار قناة الدعوات", callback_data="adm_ref_channels")],
+                [InlineKeyboardButton("📥 طلبات الانضمام الجديدة", callback_data="adm_ref_join_requests")],
+                [InlineKeyboardButton("⏱ تعديل مدة التحقق", callback_data="adm_ref_setting:count_hours")],
+                [InlineKeyboardButton("🎯 تعديل النقاط المطلوبة", callback_data="adm_ref_setting:points_required")],
+                [InlineKeyboardButton("📅 تعديل مدة الاشتراك", callback_data="adm_ref_setting:free_duration_days")],
+                [InlineKeyboardButton("🔄 تحديث", callback_data="adm_referrals")],
+                [InlineKeyboardButton("🔙 لوحة الإدارة", callback_data="adm_main")],
+            ]
         )
+        await query.answer("✅ تم تحديث بيانات نظام الدعوات.")
+        try:
+            await query.edit_message_text(text, reply_markup=markup)
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+            logger.info("Referral admin view was already up to date")
         return
     if data == "adm_ref_join_requests":
         referrals = db_list_referrals("join_requested", 50)
