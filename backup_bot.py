@@ -6,12 +6,13 @@ import datetime
 import math
 import logging
 import os
+from urllib.parse import urlparse
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import Forbidden, RetryAfter, TelegramError, TimedOut
 from telegram.ext import Application, CommandHandler, ContextTypes
 
-from config import BACKUP_BOT_TOKEN, PRIMARY_BOT_USERNAME, normalize_bot_username
+from config import BACKUP_BOT_TOKEN, PRIMARY_BOT_USERNAME
 from database import (
     close_db,
     db_count_backup_probe_users,
@@ -23,6 +24,16 @@ from database import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def normalize_bot_username(value: str | None) -> str:
+    """Normalize locally so an older deployed config.py remains compatible."""
+    raw = str(value or "").strip()
+    if "://" in raw:
+        raw = urlparse(raw).path
+    return raw.split("?", 1)[0].split("#", 1)[0].strip("/").lstrip("@")
+
+
 PROBE_INTERVAL_SECONDS = 60
 DEFAULT_PROBE_MINUTE_CAP = 50
 MAX_PROBE_MINUTE_CAP = 500
