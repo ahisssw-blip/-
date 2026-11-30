@@ -1052,6 +1052,28 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertNotIn("stale page", legacy_query.edits[-1][0])
         self.assertNotIn("admin_navigation_stack", context.user_data)
 
+    def test_bot_ban_then_admin_back_rebuilds_home_instead_of_snapshot(self):
+        target_id = 1777
+        database.db_upsert_user(FakeUser(target_id, "Target"))
+        context = SimpleNamespace(user_data={}, bot=FakeBot())
+        update = SimpleNamespace(
+            effective_user=FakeUser(777),
+            callback_query=FakeQuery(f"admin_botban:ban:{target_id}"),
+        )
+
+        asyncio.run(main.handle_callback(update, context))
+        self.assertTrue(database.is_user_banned(target_id))
+        self.assertIn("محظور من البوت", update.callback_query.edits[-1][0])
+
+        back = FakeQuery("adm_main")
+        back.message.text = update.callback_query.edits[-1][0]
+        back_update = SimpleNamespace(callback_query=back, effective_user=FakeUser(777))
+        asyncio.run(main.handle_callback(back_update, context))
+
+        self.assertIn("لوحة الإدارة", back.edits[-1][0])
+        self.assertNotIn("محظور من البوت", back.edits[-1][0])
+        self.assertNotIn("admin_navigation_stack", context.user_data)
+
     def test_01_fresh_schema_matches_advanced_schema(self):
         conn = database.get_db()
         expected = {
