@@ -4,11 +4,11 @@ import logging
 from urllib.parse import urlparse
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.error import BadRequest, TelegramError
+from telegram.error import BadRequest, Forbidden, TelegramError
 from telegram.ext import ApplicationHandlerStop
 
 from config import ADMIN_IDS, BACKUP_BOT_TOKEN, BACKUP_BOT_USERNAME
-from database import db_create_backup_resume_token, db_is_backup_bot_verified
+from database import db_create_backup_resume_token, db_is_backup_bot_verified, db_mark_user_blocked
 
 BACKUP_CHECK_CALLBACK = "backup:check"
 logger = logging.getLogger(__name__)
@@ -71,11 +71,21 @@ async def show_backup_required(update, context) -> None:
         logger.info("Saved backup resume route for user_id=%s kind=%s", int(user.id), payload.get("kind"))
     text, markup = backup_required_view(link)
     query = getattr(update, "callback_query", None)
+    message = getattr(update, "effective_message", None)
     try:
-        if query:
+        if query and hasattr(query, "edit_message_text"):
             await query.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
+        elif message and hasattr(message, "reply_text"):
+            await message.reply_text(text, reply_markup=markup, parse_mode="HTML")
         else:
-            await update.effective_message.reply_text(text, reply_markup=markup, parse_mode="HTML")
+            logger.warning(
+                "Cannot show backup verification view: update has no editable message for user_id=%s",
+                getattr(user, "id", None),
+            )
+    except Forbidden:
+        if user:
+            db_mark_user_blocked(int(user.id))
+        logger.info("Skipped backup verification view because user blocked the primary bot")
     except BadRequest as exc:
         if "message is not modified" not in str(exc).lower():
             raise
