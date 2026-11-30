@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 import config
+from telegram.error import BadRequest
 
 # Use a disposable path before importing modules that load configuration.
 os.environ.setdefault("BOT_DATABASE_PATH", str(Path(tempfile.gettempdir()) / "unused-bot-test.db"))
@@ -209,6 +210,19 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(query.answers, [(("✅ تم تحديث البيانات.",), {})])
         self.assertEqual(len(query.edits), 1)
         self.assertIn("اشتراك مجاني بالدعوات", query.edits[0][0])
+
+    def test_admin_referrals_ignores_unchanged_message_bad_request(self):
+        from handlers.admin import handle_admin_callback
+
+        class UnchangedQuery(FakeQuery):
+            async def edit_message_text(self, text, **kwargs):
+                raise BadRequest("Message is not modified")
+
+        query = UnchangedQuery("adm_referrals")
+        update = SimpleNamespace(callback_query=query, effective_user=FakeUser(777))
+        asyncio.run(handle_admin_callback(update, SimpleNamespace()))
+
+        self.assertEqual(query.answers, [(("✅ تم تحديث بيانات نظام الدعوات.",), {})])
 
     def test_referral_channel_notification_retries_after_telegram_failure(self):
         from handlers.referrals import referral_channel_notification_job
