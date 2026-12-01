@@ -688,20 +688,25 @@ async def _handle_broadcast_callback(
             logger.exception("Could not send broadcast status message for admin_id=%s", user.id)
             status_msg = None
 
-        await run_broadcast(
-            context.bot,
-            broadcast_id,
-            message,
-            targets,
-            0,
-            0,
-            0,
-            status_msg,
-            delete_after_minutes=minutes,
-            source_chat_id=source_chat_id,
-            source_message_id=source_message_id,
+        context.application.create_task(
+            run_broadcast(
+                context.bot,
+                broadcast_id,
+                message,
+                targets,
+                0,
+                0,
+                0,
+                status_msg,
+                delete_after_minutes=minutes,
+                source_chat_id=source_chat_id,
+                source_message_id=source_message_id,
+            ),
+            update=update,
+            name=f"broadcast-{broadcast_id}",
         )
         return
+    
 
     await _safe_query_answer(query, "زر البث غير معروف.", show_alert=True)
 
