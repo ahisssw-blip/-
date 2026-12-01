@@ -29,7 +29,6 @@ from database import (
     db_find_user_id_by_username,
     db_get_variable_payment_details,
     db_get_subscription_status,
-    db_consume_backup_resume_token,
 )
 from handlers.admin import (
     handle_admin_callback,
@@ -75,65 +74,11 @@ from handlers.offers import (
     offer_user_receipt_input,
     offer_user_callback,
     offer_user_text_input,
-    restore_offer_deeplink,
-    restore_offer_resume,
     start_offer_from_deeplink,
 )
 from utils.anti_spam import is_spamming, spam_warned, SPAM_MUTE_SECONDS
-from handlers.backup_access import handle_backup_callback, require_backup_verification
 
 logger = logging.getLogger(__name__)
-
-
-async def _restore_backup_resume(update, context, payload: dict) -> bool:
-    """Restore a saved route using persisted identifiers, never create state."""
-    kind = str(payload.get("kind") or "")
-    target = str(payload.get("data") or "")
-    if kind == "callback":
-        if target.startswith("offer:"):
-            return await restore_offer_resume(update, context, target)
-        if target == "private_sub":
-            await show_private_sub_menu(update, context)
-            return True
-        if target == "subscription_status":
-            await show_subscription_status(update, context)
-            return True
-        if target == "subscription_pending":
-            await show_subscription_pending(update, context)
-            return True
-        if target == "private_channels":
-            await show_single_private_sub(update, context)
-            return True
-        if target in {"main_menu", "back_to_start"}:
-            return False
-        await update.effective_message.reply_text(
-            "تم تفعيل البوت المساعد. افتح الصفحة المطلوبة من القائمة الرئيسية للمتابعة."
-        )
-        return True
-    if kind == "start":
-        arg = str(payload.get("arg") or "")
-        if arg.startswith("offer_"):
-            return await restore_offer_deeplink(update, context, arg[len("offer_") :])
-        if arg == "private_channels":
-            await show_single_private_sub(update, context)
-            return True
-        if arg == "support":
-            await start_support_conversation(update, context, update.effective_user)
-            return True
-        if arg == "payment_details":
-            details = db_get_variable_payment_details()
-            if details.get("text"):
-                keyboard = None
-                if details.get("url"):
-                    keyboard = InlineKeyboardMarkup(
-                        [[InlineKeyboardButton("فتح الرابط", url=details["url"])]])
-                await update.effective_message.reply_text(
-                    details["text"], reply_markup=keyboard, disable_web_page_preview=True
-                )
-            else:
-                await update.effective_message.reply_text("لم يتم إعداد تفاصيل الاشتراك بعد.")
-            return True
-    return False
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -156,22 +101,6 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_user_banned(user.id):
         await update.message.reply_text(TEXT["banned_notice"])
         return
-
-    if not await require_backup_verification(update, context):
-        return
-
-    if context.args and str(context.args[0]).startswith("resume_"):
-        payload = db_consume_backup_resume_token(
-            str(context.args[0])[len("resume_") :], int(user.id)
-        )
-        logger.info("Backup resume received for user_id=%s valid=%s", int(user.id), bool(payload))
-        if payload and await _restore_backup_resume(update, context, payload):
-            return
-        if not payload:
-            await update.message.reply_text(
-                "انتهت صلاحية رابط الاستئناف أو استُخدم سابقًا. افتح الصفحة المطلوبة من جديد."
-            )
-            return
 
     if context.args and await start_offer_from_deeplink(update, context, context.args[0]):
         return
@@ -797,8 +726,6 @@ async def _safe_query_answer(query, *args, **kwargs):
 async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data or ""
-    if await handle_backup_callback(update, context):
-        return
     if data.startswith("ref:") and await handle_referral_callback(update, context):
         return
     user = update.effective_user
@@ -840,8 +767,6 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data.pop("admin_action", None)
     if is_user_banned(user.id):
         await _safe_query_answer(query, "عذراً .. حاول في وقت آخر.", show_alert=True)
-        return
-    if not await require_backup_verification(update, context):
         return
     admin_answers_callback = user.id in ADMIN_IDS and (
         data == "adm_stats"
@@ -1202,8 +1127,6 @@ def resolve_admin_target_id(message, text: str) -> int | None:
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    if user and not await require_backup_verification(update, context):
-        return
     text = update.message.text or update.message.caption or ""
     if not isinstance(text, str):
         text = ""
