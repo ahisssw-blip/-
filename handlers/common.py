@@ -34,6 +34,7 @@ from database import (
     db_get_due_temp_message_deletions,
     db_remove_temp_message_deletion,
     db_increment_temp_message_deletion_attempt,
+    db_is_broadcast_target
 )
 from locales import TEXT
 
@@ -171,6 +172,18 @@ async def run_broadcast(
     blocked = blocked_count
     for index in range(start_index, len(targets)):
         user_id = int(targets[index])
+
+    for index in range(start_index, len(targets)):
+        user_id = int(targets[index])
+        if not db_is_broadcast_target(user_id):
+            db_broadcast_progress(
+                broadcast_id,
+                index + 1,
+                sent,
+                failed,
+                blocked,
+            )
+            continue     
         try:
             if source_chat_id is not None and source_message_id is not None:
                 copied_message = await bot.copy_message(
