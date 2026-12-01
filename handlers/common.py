@@ -345,7 +345,6 @@ def build_channels_keyboard(include_back: bool = False) -> InlineKeyboardMarkup:
             InlineKeyboardButton(
                 "💬 تـواصـل مـعـنـا 💬",
                 callback_data="support",
-                style="danger",
             )
         ]
     )
