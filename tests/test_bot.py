@@ -374,130 +374,39 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(database.db_list_referral_channel_notifications(), [])
         self.assertEqual(successful_bot.sent[0][0], 2101)
 
-    def test_backup_bot_verification_is_recorded_and_checked(self):
-        from database import db_is_backup_bot_verified, db_mark_backup_bot_verified
-
-        self.assertFalse(db_is_backup_bot_verified(2201))
-        db_mark_backup_bot_verified(2201)
-        self.assertTrue(db_is_backup_bot_verified(2201))
-        db_mark_backup_bot_verified(2201)
+    def test_legacy_helper_bot_tables_are_preserved_without_migration(self):
         with database.db_lock:
-            count = database.get_db().execute(
-                "SELECT COUNT(*) FROM backup_bot_verifications WHERE user_id=?", (2201,)
-            ).fetchone()[0]
-        self.assertEqual(count, 1)
-
-    def test_backup_access_link_and_gate_view(self):
-        import handlers.backup_access as backup_access
-
-        with patch.object(backup_access, "BACKUP_BOT_USERNAME", "helper_bot"):
-            self.assertEqual(
-                backup_access.backup_bot_link(), "https://t.me/helper_bot?start=verify"
+            conn = database.get_db()
+            conn.execute(
+                "CREATE TABLE backup_bot_verifications (user_id INTEGER PRIMARY KEY, legacy_marker TEXT)"
             )
-            text, keyboard = backup_access.backup_required_view()
-        self.assertIn("تفعيل البوت المساعد", text)
-        buttons = [button for row in keyboard.inline_keyboard for button in row]
-        self.assertTrue(any(button.url == "https://t.me/helper_bot?start=verify" for button in buttons))
-        self.assertTrue(any(button.callback_data == "backup:check" for button in buttons))
-
-    def test_bot_username_normalization_removes_legacy_start_query(self):
-        from config import normalize_bot_username
-        import handlers.backup_access as backup_access
-
-        self.assertEqual(normalize_bot_username("@xSyriia_bot?start=backup_return"), "xSyriia_bot")
-        self.assertEqual(normalize_bot_username("https://t.me/xSyriia_bot?start=old"), "xSyriia_bot")
-        with patch.object(backup_access, "BACKUP_BOT_USERNAME", "@helper_bot?start=old"):
-            self.assertEqual(backup_access.backup_bot_link(), "https://t.me/helper_bot?start=verify")
-
-    def test_backup_probe_queue_claims_oldest_users_and_does_not_repeat(self):
-        from database import db_list_backup_probe_users, db_mark_backup_bot_verified
-
-        for user_id in (2301, 2302, 2303):
-            db_mark_backup_bot_verified(user_id)
-        first = db_list_backup_probe_users(limit=2)
-        self.assertEqual([int(row["user_id"]) for row in first], [2301, 2302])
-        self.assertEqual([int(row["user_id"]) for row in db_list_backup_probe_users(limit=2)], [2303])
-
-    def test_backup_probe_transient_release_allows_retry(self):
-        from database import (
-            db_list_backup_probe_users,
-            db_mark_backup_bot_verified,
-            db_release_backup_probe,
-        )
-
-        db_mark_backup_bot_verified(2401)
-        self.assertEqual([int(r["user_id"]) for r in db_list_backup_probe_users(limit=1)], [2401])
-        db_release_backup_probe(2401)
-        self.assertEqual([int(r["user_id"]) for r in db_list_backup_probe_users(limit=1)], [2401])
-
-    def test_backup_probe_job_marks_forbidden_and_deletes_successful_probe(self):
-        import backup_bot
-        from telegram.error import Forbidden
-
-        class ProbeBot(FakeBot):
-            async def send_message(self, chat_id, **kwargs):
-                if chat_id == 2501:
-                    raise Forbidden("blocked")
-                return await super().send_message(chat_id, **kwargs)
-
-        database.db_mark_backup_bot_verified(2501)
-        database.db_mark_backup_bot_verified(2502)
-        bot = ProbeBot()
-        context = SimpleNamespace(bot=bot)
-        with patch.object(backup_bot, "_batch_size", return_value=2):
-            asyncio.run(backup_bot.daily_backup_probe_job(context))
-        self.assertFalse(database.db_is_backup_bot_verified(2501))
-        self.assertEqual(database.db_list_backup_probe_users(limit=2), [])
-        self.assertEqual([chat_id for chat_id, _ in bot.sent], [2502])
-        self.assertEqual(len(bot.deleted), 1)
-
-    def test_backup_probe_job_releases_temporary_error_for_retry(self):
-        import backup_bot
-        from telegram.error import TimedOut
-
-        class TimeoutBot(FakeBot):
-            async def send_message(self, chat_id, **kwargs):
-                raise TimedOut("temporary")
-
-        database.db_mark_backup_bot_verified(2601)
-        context = SimpleNamespace(bot=TimeoutBot())
-        with patch.object(backup_bot, "_batch_size", return_value=1):
-            asyncio.run(backup_bot.daily_backup_probe_job(context))
-        self.assertEqual([int(r["user_id"]) for r in database.db_list_backup_probe_users(limit=1)], [2601])
-
-    def test_backup_resume_token_is_user_bound_and_one_time(self):
-        token = database.db_create_backup_resume_token(2701, {"kind": "callback", "data": "private_sub"})
-        self.assertIsNone(database.db_consume_backup_resume_token(token, 2702))
-        self.assertEqual(
-            database.db_consume_backup_resume_token(token, 2701),
-            {"kind": "callback", "data": "private_sub"},
-        )
-        self.assertIsNone(database.db_consume_backup_resume_token(token, 2701))
-
-    def test_backup_resume_token_expiry_is_rejected(self):
-        token = database.db_create_backup_resume_token(2703, {"kind": "callback", "data": "private_sub"})
-        with database.db_lock:
-            database.get_db().execute(
-                "UPDATE backup_resume_tokens SET expires_at=?",
-                ((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)).isoformat(),),
+            conn.execute(
+                "CREATE TABLE backup_resume_tokens (token_hash TEXT PRIMARY KEY, legacy_marker TEXT)"
             )
-            database.get_db().commit()
-        self.assertIsNone(database.db_consume_backup_resume_token(token, 2703))
+            conn.execute(
+                "INSERT INTO backup_bot_verifications(user_id, legacy_marker) VALUES (?, ?)",
+                (9801, "keep-verification"),
+            )
+            conn.execute(
+                "INSERT INTO backup_resume_tokens(token_hash, legacy_marker) VALUES (?, ?)",
+                ("legacy-token", "keep-token"),
+            )
+            conn.commit()
 
-    def test_backup_resume_offer_restores_existing_claim_without_duplicate(self):
-        import handlers.offers as offers
+        database.init_db()
 
-        offer_id, token_hash = self._new_offer(capacity=2)
-        _, claim, result = database.db_claim_offer(token_hash, 2704)
-        self.assertEqual(result, "claimed")
-        update = SimpleNamespace(effective_user=FakeUser(2704), effective_message=FakeMessage())
-        context = SimpleNamespace(user_data={}, bot=FakeBot())
-        asyncio.run(offers.restore_offer_resume(update, context, f"offer:back:{claim['id']}"))
         with database.db_lock:
-            count = database.get_db().execute(
-                "SELECT COUNT(*) FROM offer_claims WHERE offer_id=? AND user_id=?", (offer_id, 2704)
-            ).fetchone()[0]
-        self.assertEqual(count, 1)
+            conn = database.get_db()
+            verification = conn.execute(
+                "SELECT legacy_marker FROM backup_bot_verifications WHERE user_id=?", (9801,)
+            ).fetchone()
+            resume = conn.execute(
+                "SELECT legacy_marker FROM backup_resume_tokens WHERE token_hash=?",
+                ("legacy-token",),
+            ).fetchone()
+        self.assertEqual(verification["legacy_marker"], "keep-verification")
+        self.assertEqual(resume["legacy_marker"], "keep-token")
+
     def test_offer_expiry_is_enforced_before_claim(self):
         offer_id, token_hash = self._new_offer(capacity=5, duration=60)
         expired_at = (
