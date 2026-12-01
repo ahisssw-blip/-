@@ -248,6 +248,97 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertNotIn("ref:create", final_callbacks)
         self.assertIn("ref:request", final_callbacks)
 
+    def test_referral_details_hide_referred_user_identity_and_paginate(self):
+        from handlers.referrals import handle_referral_callback
+
+        database.db_set_referral_settings(enabled=True, channel_id=-1001, actor_id=777)
+        database.db_create_user_invite_link(2302, -1001, "https://t.me/+safe-ref")
+        inserted, referral = database.db_create_referral_join_request(
+            2302, 3302, -1001, "https://t.me/+safe-ref"
+        )
+        self.assertTrue(inserted)
+        query = FakeQuery("ref:details:0")
+        update = SimpleNamespace(callback_query=query, effective_user=FakeUser(2302))
+        asyncio.run(handle_referral_callback(update, SimpleNamespace()))
+        rendered = query.edits[0][0]
+        self.assertIn(f"إحالة #{referral['id']}", rendered)
+        self.assertNotIn("3302", rendered)
+
+    def test_referral_explanation_is_read_only_and_share_card_uses_saved_link(self):
+        from handlers.referrals import handle_referral_callback, referral_view
+
+        user_id = 2304
+        database.db_set_referral_settings(enabled=True, channel_id=-1001, actor_id=777)
+        saved_link = "https://t.me/+saved-card"
+        database.db_create_user_invite_link(user_id, -1001, saved_link)
+        before = database.db_count_user_referrals(user_id)
+        query = FakeQuery("ref:explain")
+        update = SimpleNamespace(callback_query=query, effective_user=FakeUser(user_id))
+        asyncio.run(handle_referral_callback(update, SimpleNamespace()))
+        self.assertIn("48", query.edits[0][0])
+        self.assertEqual(before, database.db_count_user_referrals(user_id))
+        _, markup = referral_view(user_id)
+        copy_texts = [
+            button.copy_text.text
+            for row in markup.inline_keyboard
+            for button in row
+            if button.copy_text
+        ]
+        self.assertTrue(any(saved_link in value for value in copy_texts))
+
+    def test_referral_conflict_is_recorded_without_retry(self):
+        conflict_id = database.db_record_referral_conflict(
+            41, "approve", "approved", "error", "manual review", actor_id=777
+        )
+        self.assertGreater(conflict_id, 0)
+        self.assertEqual(database.db_count_open_referral_conflicts(), 1)
+        row = database.db_list_open_referral_conflicts()[0]
+        self.assertEqual(row["referral_id"], 41)
+        self.assertNotIn("token", str(row).lower())
+
+    def test_referral_telegram_failure_creates_review_item_and_keeps_state(self):
+        from telegram.error import TimedOut
+        from handlers.referrals import handle_referral_callback
+
+        database.db_set_referral_settings(enabled=True, channel_id=-1001, actor_id=777)
+        database.db_create_user_invite_link(2305, -1001, "https://t.me/+failure-ref")
+        inserted, referral = database.db_create_referral_join_request(
+            2305, 3305, -1001, "https://t.me/+failure-ref"
+        )
+        self.assertTrue(inserted)
+
+        class FailingDecisionBot:
+            async def approve_chat_join_request(self, **kwargs):
+                raise TimedOut("test timeout")
+
+        query = FakeQuery(f"ref:approve:{referral['id']}")
+        update = SimpleNamespace(callback_query=query, effective_user=FakeUser(777))
+        asyncio.run(handle_referral_callback(update, SimpleNamespace(bot=FailingDecisionBot())))
+        with database.db_lock:
+            current = database.get_db().execute(
+                "SELECT status FROM referrals WHERE id=?", (referral["id"],)
+            ).fetchone()
+        self.assertEqual(current["status"], "join_requested")
+        self.assertEqual(database.db_count_open_referral_conflicts(), 1)
+
+    def test_new_migration_is_idempotent_and_preserves_old_referrals(self):
+        database.db_set_referral_settings(enabled=True, channel_id=-1001, actor_id=777)
+        database.db_create_user_invite_link(2303, -1001, "https://t.me/+migration-ref")
+        inserted, referral = database.db_create_referral_join_request(
+            2303, 3303, -1001, "https://t.me/+migration-ref"
+        )
+        self.assertTrue(inserted)
+        database.init_db()
+        database.init_db()
+        with database.db_lock:
+            table = database.get_db().execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='referral_decision_conflicts'"
+            ).fetchone()
+        self.assertIsNotNone(table)
+        self.assertIsNotNone(
+            database.get_db().execute("SELECT id FROM referrals WHERE id=?", (referral["id"],)).fetchone()
+        )
+
     def test_admin_referrals_ignores_unchanged_message_bad_request(self):
         from handlers.admin import handle_admin_callback
 
