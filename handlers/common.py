@@ -310,7 +310,7 @@ def build_channels_keyboard(include_back: bool = False) -> InlineKeyboardMarkup:
     if channels:
         row = []
         for ch in channels:
-            row.append(InlineKeyboardButton(ch["name"], url=ch["url"]))
+            row.append(InlineKeyboardButton(ch["name"], url=ch["url"], style="danger"))
             if len(row) == 3:
                 kbd.append(row)
                 row = []
