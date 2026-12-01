@@ -21,10 +21,14 @@ def _keyboard(
     rows = []
     if invite:
         rows.append([InlineKeyboardButton("📋 نسخ رابط الدعوة", copy_text=CopyTextButton(text=invite))])
+        share_text = f"🎁 انضم إلى القناة عبر رابط الدعوة الخاص بي:\n{invite}"
+        rows.append([InlineKeyboardButton("📤 نسخ بطاقة المشاركة", copy_text=CopyTextButton(text=share_text))])
     elif settings.get("enabled") and settings.get("channel_id"):
         rows.append([InlineKeyboardButton("🔗 إنشاء رابط الدعوة", callback_data="ref:create")])
     rows += [
         [InlineKeyboardButton("🎁 طلب اشتراك مجاني", callback_data="ref:request")],
+        [InlineKeyboardButton("📋 تفاصيل إحالاتي", callback_data="ref:details:0")],
+        [InlineKeyboardButton("ℹ️ كيف تُحتسب الإحالة؟", callback_data="ref:explain")],
         [InlineKeyboardButton("🔄 تحديث", callback_data="ref:refresh")],
     ]
     return InlineKeyboardMarkup(rows)
@@ -58,6 +62,61 @@ def referral_view(user_id: int):
         settings,
         invite["invite_link"] if invite else None,
     )
+
+
+def _referral_explanation_view():
+    settings = db.db_get_referral_settings()
+    hours = int(settings.get("count_hours") or 48)
+    text = (
+        "ℹ️ <b>كيف يعمل الاشتراك المجاني بالدعوات؟</b>\n\n"
+        "1. أنشئ رابطك وشاركه بنفسك؛ لا تُحتسب نقطة عند النسخ أو المشاركة.\n"
+        "2. يرسل المدعو طلب انضمام إلى القناة.\n"
+        "3. توافق الإدارة على الطلب يدويًا؛ لا تُحتسب النقطة بعد الموافقة مباشرة.\n"
+        f"4. تبدأ فترة تحقق دورية مدتها {hours} ساعة وفق الإعداد الحالي.\n"
+        "5. إذا بقي المدعو عضوًا بعد اكتمال التحقق تُحتسب النقطة.\n"
+        "6. تُلغى الإحالة إذا لم يكتمل الانضمام أو غادر المدعو لاحقًا.\n\n"
+        "تغيير قناة الدعوات لا يحذف الإحالات أو النقاط القديمة؛ الروابط الجديدة تخص القناة الحالية."
+    )
+    return text, InlineKeyboardMarkup([
+        [InlineKeyboardButton("🔙 العودة إلى الإحالات", callback_data="ref:refresh")]
+    ])
+
+
+def _referral_details_view(user_id: int, page: int = 0):
+    page_size = 8
+    total = db.db_count_user_referrals(user_id)
+    page_count = max(1, (total + page_size - 1) // page_size)
+    page = max(0, min(int(page), page_count - 1))
+    referrals = db.db_list_user_referrals(user_id, page_size, page * page_size)
+    labels = {
+        "join_requested": "طلب انضمام بانتظار قرار الإدارة",
+        "approved_pending": "قيد التحقق حتى اكتمال المدة",
+        "counted": "محتسبة",
+        "revoked": "ملغاة",
+        "rejected": "مرفوضة",
+    }
+    text = (
+        "📋 <b>تفاصيل إحالاتي</b>\n\n"
+        "لا تُحتسب النقطة عند فتح الرابط أو إرسال الطلب؛ تبدأ بعد موافقة الإدارة، "
+        "ثم تُحتسب بعد بقاء العضو في القناة طوال مدة التحقق.\n\n"
+    )
+    if not referrals:
+        text += "لا توجد إحالات مسجلة بعد."
+    else:
+        for row in referrals:
+            text += (
+                f"<b>إحالة #{int(row['id'])}</b> — {escape(labels.get(row['status'], row['status']))}\n"
+                f"تاريخ الطلب: {escape(str(row['requested_at']))}\n"
+                f"آخر حالة: {escape(str(row['counted_at'] or row['revoked_at'] or row['approved_at'] or '—'))}\n\n"
+            )
+    nav = []
+    if page:
+        nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"ref:details:{page - 1}"))
+    if page + 1 < page_count:
+        nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"ref:details:{page + 1}"))
+    rows = [nav] if nav else []
+    rows.append([InlineKeyboardButton("🔙 الاشتراك المجاني بالدعوات", callback_data="ref:refresh")])
+    return text, InlineKeyboardMarkup(rows)
 
 
 async def show_referrals(update, context):
@@ -197,6 +256,24 @@ async def handle_referral_callback(update, context) -> bool:
         await query.answer("✅ تم تحديث البيانات.")
         await show_referrals(update, context)
         return True
+    if data == "ref:explain":
+        text, markup = _referral_explanation_view()
+        await query.answer()
+        await query.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
+        return True
+    if data.startswith("ref:details:"):
+        try:
+            page = int(data.rsplit(":", 1)[1])
+        except ValueError:
+            page = 0
+        text, markup = _referral_details_view(update.effective_user.id, page)
+        await query.answer()
+        try:
+            await query.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+        return True
     if data == "ref:create":
         await create_invite(update, context)
         return True
@@ -248,16 +325,35 @@ async def handle_referral_callback(update, context) -> bool:
             await query.answer("الطلب عولج سابقًا.", show_alert=True)
             return True
         try:
-            if parts[1] == "approve":
+            decision = parts[1]
+            if decision == "approve":
                 await context.bot.approve_chat_join_request(
                     chat_id=int(row["channel_id"]), user_id=int(row["referred_user_id"])
                 )
-                changed = db.db_approve_referral(item_id, update.effective_user.id)
+                telegram_result = "approved"
             else:
                 await context.bot.decline_chat_join_request(
                     chat_id=int(row["channel_id"]), user_id=int(row["referred_user_id"])
                 )
-                changed = db.db_reject_referral(item_id, update.effective_user.id, "رفض الأدمن")
+                telegram_result = "rejected"
+            try:
+                changed = (
+                    db.db_approve_referral(item_id, update.effective_user.id)
+                    if decision == "approve"
+                    else db.db_reject_referral(item_id, update.effective_user.id, "رفض الأدمن")
+                )
+            except Exception:
+                db.db_record_referral_conflict(
+                    item_id,
+                    decision,
+                    telegram_result,
+                    "error",
+                    "تعذر حفظ نتيجة القرار محليًا؛ يلزم إجراء يدوي.",
+                    update.effective_user.id,
+                )
+                logger.exception("Referral decision persisted only in Telegram: referral_id=%s", item_id)
+                await query.answer("تم تنفيذ القرار في Telegram لكن تعذر حفظه محليًا؛ أُضيف للمراجعة.", show_alert=True)
+                return True
             await query.edit_message_text(
                 "✅ تم قبول طلب الانضمام، ويبدأ التحقق الدوري."
                 if parts[1] == "approve" and changed
@@ -266,6 +362,14 @@ async def handle_referral_callback(update, context) -> bool:
                 else "الطلب عولج سابقًا."
             )
         except TelegramError:
+            db.db_record_referral_conflict(
+                item_id,
+                parts[1],
+                "unknown",
+                "unchanged",
+                "تعذر تأكيد نتيجة Telegram؛ لم تُغيّر قاعدة البيانات.",
+                update.effective_user.id,
+            )
             logger.warning("Telegram join request decision failed; DB state unchanged")
             await query.answer(
                 "تعذر تنفيذ القرار في Telegram؛ لم تتغير قاعدة البيانات.", show_alert=True
