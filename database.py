@@ -2532,27 +2532,107 @@ def db_mark_user_blocked(user_id: int) -> None:
         conn.commit()
 
 
-def db_broadcast_targets() -> list[int]:
-    with db_lock:
-        return [
-            int(row[0])
-            for row in get_db()
-            .execute(
-                """
-                SELECT user_id
-                FROM users
-                WHERE COALESCE(is_blocked, 0)=0
-                  AND COALESCE(is_banned, 0)=0
-                  AND NOT EXISTS (
-                      SELECT 1 FROM bot_bans
-                      WHERE bot_bans.user_id = users.user_id
-                  )
-                ORDER BY user_id
-                """
-            )
-            .fetchall()
-        ]
+_BROADCAST_PAID_EXCLUSION_SQL = """
+(
+    EXISTS (
+        SELECT 1
+        FROM subscriptions AS s
+        WHERE s.id = (
+            SELECT MAX(s2.id)
+            FROM subscriptions AS s2
+            WHERE s2.user_id = u.user_id
+        )
+          AND upper(trim(COALESCE(s.plan, ''))) = 'VIP'
+          AND lower(trim(COALESCE(s.status, ''))) = 'active'
+          AND (
+                COALESCE(s.is_permanent, 0) = 1
+                OR (
+                    trim(COALESCE(s.expires_at, '')) <> ''
+                    AND s.expires_at > ?
+                )
+          )
+    )
+    OR (
+        NOT EXISTS (
+            SELECT 1
+            FROM subscriptions AS sx
+            WHERE sx.user_id = u.user_id
+        )
+        AND lower(trim(COALESCE(u.sub_status, ''))) = 'active'
+        AND upper(trim(COALESCE(u.sub_type, ''))) = 'VIP'
+    )
+    OR (
+        lower(trim(COALESCE(u.sub_status, ''))) = 'pending'
+        AND upper(trim(COALESCE(u.sub_type, ''))) = 'VIP'
+    )
+    OR EXISTS (
+        SELECT 1 FROM payments AS p
+        WHERE p.user_id = u.user_id
+          AND lower(trim(COALESCE(p.status, ''))) = 'partial'
+    )
+    OR EXISTS (
+        SELECT 1 FROM offer_payments AS op
+        WHERE op.user_id = u.user_id
+          AND lower(trim(COALESCE(op.status, ''))) = 'partial'
+    )
+    OR EXISTS (
+        SELECT 1 FROM payment_transactions AS pt
+        WHERE pt.user_id = u.user_id
+          AND lower(trim(COALESCE(pt.status, ''))) = 'partial'
+    )
+    OR EXISTS (
+        SELECT 1 FROM subscription_payment_status AS ps
+        WHERE ps.user_id = u.user_id
+          AND COALESCE(ps.enabled, 0) = 1
+          AND CAST(trim(COALESCE(ps.remaining_amount, '0')) AS REAL) > 0
+    )
+)
+"""
 
+
+def db_is_broadcast_target(user_id: int) -> bool:
+    """Return whether a user may receive a new or in-progress broadcast."""
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    with db_lock:
+        row = get_db().execute(
+            f"""
+            SELECT 1
+            FROM users AS u
+            WHERE u.user_id = ?
+              AND COALESCE(u.is_blocked, 0) = 0
+              AND COALESCE(u.is_banned, 0) = 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM bot_bans AS b
+                  WHERE b.user_id = u.user_id
+              )
+              AND NOT {_BROADCAST_PAID_EXCLUSION_SQL}
+            LIMIT 1
+            """,
+            (int(user_id), now),
+        ).fetchone()
+        return row is not None
+
+
+def db_broadcast_targets() -> list[int]:
+    """Return users eligible for a broadcast, excluding active and partial payers."""
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    with db_lock:
+        rows = get_db().execute(
+            f"""
+            SELECT u.user_id
+            FROM users AS u
+            WHERE COALESCE(u.is_blocked, 0) = 0
+              AND COALESCE(u.is_banned, 0) = 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM bot_bans AS b
+                  WHERE b.user_id = u.user_id
+              )
+              AND NOT {_BROADCAST_PAID_EXCLUSION_SQL}
+            ORDER BY u.user_id
+            """,
+            (now,),
+        ).fetchall()
+        return [int(row["user_id"]) for row in rows]
 
 def db_get_payments(
     status: str = "pending",
