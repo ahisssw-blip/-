@@ -28,7 +28,6 @@ from database import (
     db_decide_offer_payment,
     db_get_latest_offer_payment,
     db_get_offer,
-    db_get_offer_claim_by_token,
     db_get_offer_claim,
     db_get_offer_payment,
     db_get_offer_payment_settings,
@@ -665,72 +664,6 @@ async def start_offer_from_deeplink(
     if sent is not None:
         _record_offer_claim_view(int(claim["id"]), user.id, sent)
     return True
-
-
-async def restore_offer_resume(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, target: str
-) -> bool:
-    """Restore an existing offer page after backup verification, without claiming."""
-    user = update.effective_user
-    message = update.effective_message
-    if not user or not message or not target.startswith("offer:"):
-        return False
-    parts = target.split(":")
-    try:
-        claim_id = int(parts[2])
-    except (IndexError, ValueError):
-        await message.reply_text("تعذر استعادة صفحة العرض. افتح الرابط من جديد.")
-        return True
-    claim = db_get_offer_claim(claim_id, int(user.id))
-    if not claim:
-        await message.reply_text("لم يعد الحجز المرتبط بهذه الصفحة متاحًا.")
-        return True
-    if len(parts) >= 2 and parts[1] == "details":
-        description = str(claim.get("description") or "").strip()
-        text = "📄 <b>تفاصيل الاشتراك</b>\n\n" + html.escape(description or "لا توجد تفاصيل إضافية لهذا العرض.")
-        keyboard = InlineKeyboardMarkup(
-            [[InlineKeyboardButton("🔙 العودة إلى العرض", callback_data=f"offer:back:{claim_id}")]]
-        )
-        await message.reply_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
-        return True
-    payment = db_get_latest_offer_payment(claim_id)
-    if payment and payment.get("status") == "awaiting_txid":
-        context.user_data["offer_waiting_payment_id"] = int(payment["id"])
-    else:
-        context.user_data.pop("offer_waiting_payment_id", None)
-    refreshed = db_get_offer_claim(claim_id, int(user.id)) or claim
-    text, keyboard = _claim_card(refreshed, payment)
-    sent = await _send_offer_message(
-        context,
-        int(user.id),
-        text,
-        blocked_user_id=int(user.id),
-        reply_markup=keyboard,
-        parse_mode=ParseMode.HTML,
-        disable_web_page_preview=True,
-    )
-    if sent is not None:
-        _record_offer_claim_view(claim_id, int(user.id), sent)
-    return True
-
-
-async def restore_offer_deeplink(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, raw_token: str
-) -> bool:
-    """Restore only a previously-created claim; never create one during resume."""
-    if not raw_token or len(raw_token) > 100:
-        await update.effective_message.reply_text("رابط العرض غير صالح أو منتهي.")
-        return True
-    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
-    claim = db_get_offer_claim_by_token(token_hash, int(update.effective_user.id))
-    if not claim:
-        await update.effective_message.reply_text(
-            "لم يُنشأ حجز لهذا العرض قبل تفعيل البوت المساعد؛ افتح رابط العرض من جديد للمتابعة."
-        )
-        return True
-    return await restore_offer_resume(
-        update, context, f"offer:back:{int(claim['claim_id'])}"
-    )
 
 
 async def offer_user_callback(
