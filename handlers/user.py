@@ -224,11 +224,12 @@ async def show_private_sub_menu(update: Update, context: ContextTypes.DEFAULT_TY
         [
             [
                 InlineKeyboardButton(
-                    "🔒💎الـقـنـوات الـخـاصـة💎🔒", callback_data="private_channels"
+                    "🔒💎الـقـنـوات الـخـاصـة💎🔒", callback_data="private_channels",
+                    style="danger",
                 )
             ],
-            [InlineKeyboardButton("🪙  الدفع عن طريق USDT  🪙", callback_data="meth_usdt")],
-            [InlineKeyboardButton("📝  الــتــفــاصــيــل  📝", callback_data="sub_details")],
+            [InlineKeyboardButton("🪙  الدفع عن طريق USDT  🪙", callback_data="meth_usdt", style="success",)],
+            [InlineKeyboardButton("📝  الــتــفــاصــيــل  📝", callback_data="sub_details", style="primary",)],
             [
                 InlineKeyboardButton(
                     "💬  تواصل معنا لأي طريقة دفع أخرى  💬", callback_data="support:private"
