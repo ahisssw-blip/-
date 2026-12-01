@@ -48,6 +48,10 @@ from database import (
     db_attach_offer_visa_url,
 )
 
+# لا يُفعّل تلقائيًا: تحديد العروض الحساسة أو حد مالي سياسة يقررها المالك.
+# عند اعتماد السياسة يمكن ربط هذا المفتاح بمسار تأكيد مستقل دون تغيير قرارات الدفع الحالية.
+SENSITIVE_OFFER_CONFIRMATION_ENABLED = False
+
 logger = logging.getLogger(__name__)
 
 
