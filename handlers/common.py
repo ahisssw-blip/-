@@ -172,9 +172,6 @@ async def run_broadcast(
     blocked = blocked_count
     for index in range(start_index, len(targets)):
         user_id = int(targets[index])
-
-    for index in range(start_index, len(targets)):
-        user_id = int(targets[index])
         if not db_is_broadcast_target(user_id):
             db_broadcast_progress(
                 broadcast_id,
