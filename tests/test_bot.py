@@ -1961,6 +1961,18 @@ class SubscriptionFeatureTests(unittest.TestCase):
         self.assertEqual(database.db_get_subscription_status(4242)["status"], "revoked")
         self.assertEqual(database.db_reactivate_subscription(4242, 777)["status"], "active")
 
+    def test_pending_subscription_is_supported_by_admin_list_and_count(self):
+        database.db_extend_subscription(4242, 777, 30)
+        with database.db_lock:
+            database.get_db().execute(
+                "UPDATE subscriptions SET status='pending' WHERE user_id=?", (4242,)
+            )
+            database.get_db().commit()
+        self.assertEqual(database.db_count_subscriptions(status="pending"), 1)
+        rows = database.db_list_subscriptions(status="pending")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["status"], "pending")
+
     def test_permanent_subscription_requires_no_expiry(self):
         permanent = database.db_set_subscription_permanent(4242, 777)
         self.assertEqual(permanent["status"], "active")
