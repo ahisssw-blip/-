@@ -1,10 +1,8 @@
 """SQLite storage and schema migration helpers for the bot."""
 
 import datetime
-import hashlib
 import json
 import logging
-import secrets
 import sqlite3
 import threading
 from pathlib import Path
@@ -362,23 +360,6 @@ def init_db() -> None:
                 free_duration_days INTEGER NOT NULL DEFAULT 30,
                 updated_at TEXT NOT NULL DEFAULT ''
             );
-            CREATE TABLE IF NOT EXISTS backup_bot_verifications (
-                user_id INTEGER PRIMARY KEY,
-                verified_at TEXT NOT NULL,
-                last_probe_at TEXT,
-                probe_claimed_at TEXT,
-                status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','revoked'))
-            );
-            CREATE TABLE IF NOT EXISTS backup_resume_tokens (
-                token_hash TEXT PRIMARY KEY,
-                user_id INTEGER NOT NULL,
-                payload_json TEXT NOT NULL DEFAULT '{}',
-                created_at TEXT NOT NULL,
-                expires_at TEXT NOT NULL,
-                used_at TEXT
-            );
-            CREATE INDEX IF NOT EXISTS idx_backup_resume_tokens_user
-                ON backup_resume_tokens(user_id, expires_at, used_at);
             CREATE TABLE IF NOT EXISTS referral_invite_links (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 referrer_user_id INTEGER NOT NULL,
@@ -565,8 +546,6 @@ def init_db() -> None:
         # Migrate databases created by earlier bot versions or partially initialized.
         for column, declaration in (("is_blocked", "INTEGER DEFAULT 0"),):
             _ensure_column(conn, "users", column, declaration)
-        _ensure_column(conn, "backup_bot_verifications", "last_probe_at", "TEXT")
-        _ensure_column(conn, "backup_bot_verifications", "probe_claimed_at", "TEXT")
         for column, declaration in (
             ("phone", "TEXT"),
             ("updated_at", "TEXT"),
@@ -3521,20 +3500,6 @@ def db_get_offer_by_token(token_hash: str) -> dict[str, Any] | None:
         return dict(row) if row else None
 
 
-def db_get_offer_claim_by_token(token_hash: str, user_id: int) -> dict[str, Any] | None:
-    """Return an existing claim for a user without reserving a new slot."""
-    with db_lock:
-        row = get_db().execute(
-            """SELECT o.*, c.id AS claim_id, c.user_id AS claim_user_id,
-                      c.claimed_at, c.expires_at AS claim_expires_at, c.status AS claim_status
-               FROM offers o JOIN offer_claims c ON c.offer_id=o.id
-              WHERE o.token_hash=? AND c.user_id=?
-              ORDER BY c.id DESC LIMIT 1""",
-            (str(token_hash), int(user_id)),
-        ).fetchone()
-        return dict(row) if row else None
-
-
 def db_list_offers(limit: int = 6, offset: int = 0) -> list[sqlite3.Row]:
     with db_lock:
         return (
@@ -4694,157 +4659,6 @@ def db_set_subscription_payment_status(
             },
         )
         conn.commit()
-
-
-# Backup-bot verification. The primary bot uses this gate without storing the backup token.
-def db_mark_backup_bot_verified(user_id: int) -> None:
-    now = _utc_now()
-    with db_lock:
-        conn = get_db()
-        conn.execute(
-            """INSERT INTO backup_bot_verifications(user_id,verified_at,last_probe_at,status)
-               VALUES (?, ?, NULL, 'active')
-               ON CONFLICT(user_id) DO UPDATE SET verified_at=excluded.verified_at,status='active'""",
-            (int(user_id), now),
-        )
-        conn.commit()
-
-
-def db_is_backup_bot_verified(user_id: int) -> bool:
-    with db_lock:
-        row = get_db().execute(
-            "SELECT 1 FROM backup_bot_verifications WHERE user_id=? AND status='active'",
-            (int(user_id),),
-        ).fetchone()
-        return row is not None
-
-
-def db_count_backup_probe_users(now: str | None = None) -> int:
-    """Count active users due for a probe, including expired abandoned claims."""
-    current = datetime.datetime.fromisoformat(now) if now else datetime.datetime.now(datetime.timezone.utc)
-    cutoff = (current - datetime.timedelta(hours=24)).isoformat()
-    claim_cutoff = (current - datetime.timedelta(minutes=10)).isoformat()
-    with db_lock:
-        return int(get_db().execute(
-            """SELECT COUNT(*) FROM backup_bot_verifications
-               WHERE status='active'
-                 AND (last_probe_at IS NULL OR last_probe_at <= ?)
-                 AND (probe_claimed_at IS NULL OR probe_claimed_at <= ?)""",
-            (cutoff, claim_cutoff),
-        ).fetchone()[0])
-
-
-def db_list_backup_probe_users(limit: int = 100, now: str | None = None) -> list[sqlite3.Row]:
-    """Claim the oldest-due active users for one batch of probes atomically."""
-    current = datetime.datetime.fromisoformat(now) if now else datetime.datetime.now(datetime.timezone.utc)
-    current_text = current.isoformat()
-    cutoff = (current - datetime.timedelta(hours=24)).isoformat()
-    claim_cutoff = (current - datetime.timedelta(minutes=10)).isoformat()
-    safe_limit = max(1, min(int(limit), 500))
-    with db_lock:
-        conn = get_db()
-        conn.execute("BEGIN IMMEDIATE")
-        rows = conn.execute(
-            """SELECT user_id FROM backup_bot_verifications
-               WHERE status='active'
-                 AND (last_probe_at IS NULL OR last_probe_at <= ?)
-                 AND (probe_claimed_at IS NULL OR probe_claimed_at <= ?)
-               ORDER BY CASE WHEN last_probe_at IS NULL THEN 0 ELSE 1 END,
-                        last_probe_at, user_id LIMIT ?""",
-            (cutoff, claim_cutoff, safe_limit),
-        ).fetchall()
-        if rows:
-            ids = [int(row["user_id"]) for row in rows]
-            placeholders = ",".join("?" for _ in ids)
-            conn.execute(
-                f"UPDATE backup_bot_verifications SET probe_claimed_at=? WHERE user_id IN ({placeholders})",
-                [current_text, *ids],
-            )
-        conn.commit()
-        return rows
-
-
-def db_mark_backup_probe(user_id: int, blocked: bool = False) -> None:
-    now = _utc_now()
-    with db_lock:
-        get_db().execute(
-            "UPDATE backup_bot_verifications SET last_probe_at=?, probe_claimed_at=NULL, status=? WHERE user_id=?",
-            (now, "revoked" if blocked else "active", int(user_id)),
-        )
-        get_db().commit()
-
-
-def db_release_backup_probe(user_id: int) -> None:
-    """Release a temporary claim after a retryable Telegram failure."""
-    with db_lock:
-        get_db().execute(
-            "UPDATE backup_bot_verifications SET probe_claimed_at=NULL WHERE user_id=? AND status='active'",
-            (int(user_id),),
-        )
-        get_db().commit()
-
-
-def db_create_backup_resume_token(
-    user_id: int, payload: dict[str, Any], ttl_seconds: int = 86400
-) -> str:
-    """Create an opaque, one-time resume token; payload never enters the URL."""
-    now = datetime.datetime.now(datetime.timezone.utc)
-    expires = now + datetime.timedelta(seconds=max(60, int(ttl_seconds)))
-    token = secrets.token_urlsafe(32)
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    with db_lock:
-        get_db().execute(
-            """INSERT INTO backup_resume_tokens
-               (token_hash,user_id,payload_json,created_at,expires_at)
-               VALUES (?,?,?,?,?)""",
-            (
-                token_hash,
-                int(user_id),
-                json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-                now.isoformat(),
-                expires.isoformat(),
-            ),
-        )
-        get_db().commit()
-    return token
-
-
-def db_consume_backup_resume_token(token: str, user_id: int) -> dict[str, Any] | None:
-    """Consume a token exactly once and only for its original Telegram user."""
-    if not token or len(token) > 256:
-        return None
-    now = datetime.datetime.now(datetime.timezone.utc)
-    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    with db_lock:
-        conn = get_db()
-        conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            "SELECT * FROM backup_resume_tokens WHERE token_hash=? AND user_id=? AND used_at IS NULL",
-            (token_hash, int(user_id)),
-        ).fetchone()
-        if row is None:
-            conn.commit()
-            return None
-        try:
-            expires_at = datetime.datetime.fromisoformat(str(row["expires_at"]))
-        except (TypeError, ValueError):
-            expires_at = now
-        if expires_at <= now:
-            conn.commit()
-            return None
-        cursor = conn.execute(
-            "UPDATE backup_resume_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL",
-            (now.isoformat(), token_hash),
-        )
-        if cursor.rowcount != 1:
-            conn.commit()
-            return None
-        conn.commit()
-        try:
-            payload = json.loads(row["payload_json"] or "{}")
-        except (TypeError, json.JSONDecodeError):
-            payload = {}
-        return payload if isinstance(payload, dict) else {}
 
 
 # Referral/free-subscription APIs. These deliberately derive points from referral rows,
