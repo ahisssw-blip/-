@@ -161,6 +161,18 @@ def init_db() -> None:
                 details_json TEXT NOT NULL DEFAULT '{}',
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS referral_decision_conflicts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                referral_id INTEGER NOT NULL,
+                actor_id INTEGER,
+                decision TEXT NOT NULL,
+                telegram_result TEXT NOT NULL DEFAULT 'unknown',
+                local_result TEXT NOT NULL DEFAULT 'unknown',
+                detail TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','resolved')),
+                created_at TEXT NOT NULL,
+                resolved_at TEXT
+            );
             CREATE TABLE IF NOT EXISTS subscription_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL,
@@ -723,6 +735,9 @@ def init_db() -> None:
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_log(created_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_referral_conflicts_status ON referral_decision_conflicts(status, created_at DESC)"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_channel_invites_user ON channel_invites(user_id, status)"
@@ -1378,6 +1393,63 @@ def db_record_admin_audit(
         conn = get_db()
         db_record_admin_audit_locked(conn, actor_id, action, target_type, target_id, details)
         conn.commit()
+
+
+def db_list_admin_audit(limit: int = 20, offset: int = 0) -> list[sqlite3.Row]:
+    """Read audit entries without exposing stored secrets or payloads."""
+    with db_lock:
+        return get_db().execute(
+            """SELECT id,actor_id,action,target_type,target_id,created_at
+               FROM admin_audit_log ORDER BY id DESC LIMIT ? OFFSET ?""",
+            (max(1, min(int(limit), 100)), max(0, int(offset))),
+        ).fetchall()
+
+
+def db_count_open_referral_conflicts() -> int:
+    with db_lock:
+        return int(
+            get_db()
+            .execute("SELECT COUNT(*) FROM referral_decision_conflicts WHERE status='open'")
+            .fetchone()[0]
+        )
+
+
+def db_record_referral_conflict(
+    referral_id: int,
+    decision: str,
+    telegram_result: str,
+    local_result: str,
+    detail: str = "",
+    actor_id: int | None = None,
+) -> int:
+    with db_lock:
+        conn = get_db()
+        cursor = conn.execute(
+            """INSERT INTO referral_decision_conflicts
+               (referral_id,actor_id,decision,telegram_result,local_result,detail,created_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (
+                int(referral_id),
+                int(actor_id) if actor_id is not None else None,
+                str(decision)[:40],
+                str(telegram_result)[:40],
+                str(local_result)[:40],
+                str(detail)[:500],
+                _utc_now(),
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def db_list_open_referral_conflicts(limit: int = 50) -> list[sqlite3.Row]:
+    with db_lock:
+        return get_db().execute(
+            """SELECT id,referral_id,actor_id,decision,telegram_result,local_result,detail,created_at
+               FROM referral_decision_conflicts WHERE status='open'
+               ORDER BY id DESC LIMIT ?""",
+            (max(1, min(int(limit), 100)),),
+        ).fetchall()
 
 
 def db_insert_payment_if_new(
@@ -3306,6 +3378,17 @@ def db_list_support_conversation_notifications(
         )
 
 
+def db_count_admin_support_notifications() -> int:
+    with db_lock:
+        return int(
+            get_db()
+            .execute(
+                "SELECT COUNT(*) FROM support_conversation_notifications WHERE recipient_role='admin'"
+            )
+            .fetchone()[0]
+        )
+
+
 def db_set_support_conversation_notification(
     conversation_id: int,
     recipient_role: str,
@@ -4134,6 +4217,15 @@ def db_count_offer_payments(offer_id: int, status: str = "all") -> int:
                 "SELECT COUNT(*) FROM offer_payments WHERE offer_id=? AND (?='all' OR status=?)",
                 (int(offer_id), status, status),
             ).fetchone()[0]
+        )
+
+
+def db_count_pending_offer_payments() -> int:
+    with db_lock:
+        return int(
+            get_db()
+            .execute("SELECT COUNT(*) FROM offer_payments WHERE status='pending'")
+            .fetchone()[0]
         )
 
 
@@ -5108,6 +5200,25 @@ def db_referral_stats(user_id: int) -> dict[str, int]:
             "used": used,
             "available": max(0, counted - used),
         }
+
+
+def db_list_user_referrals(user_id: int, limit: int = 10, offset: int = 0) -> list[sqlite3.Row]:
+    """Return only safe referral fields for the referrer-facing details view."""
+    with db_lock:
+        return get_db().execute(
+            """SELECT id,status,requested_at,approved_at,count_expires_at,counted_at,revoked_at
+               FROM referrals WHERE referrer_user_id=? ORDER BY id DESC LIMIT ? OFFSET ?""",
+            (int(user_id), max(1, min(int(limit), 50)), max(0, int(offset))),
+        ).fetchall()
+
+
+def db_count_user_referrals(user_id: int) -> int:
+    with db_lock:
+        return int(
+            get_db().execute(
+                "SELECT COUNT(*) FROM referrals WHERE referrer_user_id=?", (int(user_id),)
+            ).fetchone()[0]
+        )
 
 
 def db_create_free_subscription_request(user_id: int) -> tuple[bool, sqlite3.Row | None, str]:
