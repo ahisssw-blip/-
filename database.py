@@ -4392,7 +4392,7 @@ def db_get_subscription_status(user_id: int) -> dict[str, Any]:
 def db_list_subscriptions(
     status: str = "active", query: str = "", limit: int = 10, offset: int = 0
 ) -> list[sqlite3.Row]:
-    allowed = {"active", "expired", "revoked", "cancelled", "all"}
+    allowed = {"active", "pending", "expired", "revoked", "cancelled", "all"}
     if status not in allowed:
         raise ValueError("Unsupported subscription status")
     now = _subscription_now().isoformat()
@@ -4427,7 +4427,7 @@ def db_list_subscriptions(
 
 
 def db_count_subscriptions(status: str = "active", query: str = "") -> int:
-    allowed = {"active", "expired", "revoked", "cancelled", "all"}
+    allowed = {"active", "pending", "expired", "revoked", "cancelled", "all"}
     if status not in allowed:
         raise ValueError("Unsupported subscription status")
     term = str(query or "").strip()[:100]
