@@ -52,6 +52,11 @@ from database import (
     db_change_referral_channel,
     db_list_free_subscription_requests,
     db_list_referrals,
+    db_count_admin_support_notifications,
+    db_count_open_referral_conflicts,
+    db_count_pending_offer_payments,
+    db_list_admin_audit,
+    db_list_open_referral_conflicts,
 )
 from handlers.payment import (
     GATEWAY_NAMES,
@@ -666,6 +671,7 @@ def _admin_home_view(user_id: int):
         "اختر القسم المطلوب:"
     )
     rows = [
+        [InlineKeyboardButton("🧭 مركز العمليات", callback_data="adm_operations")],
         [InlineKeyboardButton("📊 نظرة عامة", callback_data="adm_section:overview")],
         [InlineKeyboardButton("👥 المستخدمون والدعم", callback_data="adm_section:users")],
         [InlineKeyboardButton("💳 المدفوعات", callback_data="adm_section:payments")],
@@ -677,6 +683,58 @@ def _admin_home_view(user_id: int):
         [InlineKeyboardButton("🏠 البداية", callback_data="main_menu")],
     ]
     return text, InlineKeyboardMarkup(rows)
+
+
+def _operations_view():
+    pending_payments = db_count_payments(status="pending")
+    pending_subscriptions = db_count_subscriptions(status="pending")
+    pending_support = db_count_admin_support_notifications()
+    pending_offers = db_count_pending_offer_payments()
+    pending_referrals = len(db_list_referrals("join_requested", 500))
+    conflicts = db_count_open_referral_conflicts()
+    text = (
+        "🧭 <b>مركز العمليات</b>\n\n"
+        f"💳 مدفوعات تحتاج مراجعة: <b>{pending_payments}</b>\n"
+        f"👥 اشتراكات قيد المعالجة: <b>{pending_subscriptions}</b>\n"
+        f"💬 إشعارات دعم غير مقروءة: <b>{pending_support}</b>\n"
+        f"🧾 دفعات عروض تنتظر المراجعة: <b>{pending_offers}</b>\n"
+        f"🎁 طلبات إحالة تنتظر القرار: <b>{pending_referrals}</b>\n"
+        f"⚠️ تعارضات تحتاج مراجعة: <b>{conflicts}</b>\n\n"
+        "هذه الشاشة للمتابعة فقط؛ لا تُنفّذ قرارات تلقائية ولا تغيّر السياسات."
+    )
+    markup = InlineKeyboardMarkup([
+        [InlineKeyboardButton("📋 المدفوعات المعلقة", callback_data="adm_pending")],
+        [InlineKeyboardButton("👥 الاشتراكات قيد المعالجة", callback_data="adm_sub:list:pending:0")],
+        [InlineKeyboardButton("🧾 مراجعة دفعات العروض", callback_data="offer_admin:home")],
+        [InlineKeyboardButton("📥 إحالات تنتظر القرار", callback_data="adm_ref_join_requests")],
+        [InlineKeyboardButton("⚠️ مراجعة التعارضات", callback_data="adm_ref_conflicts")],
+        [InlineKeyboardButton("🧾 سجل التدقيق", callback_data="adm_audit:0")],
+        [InlineKeyboardButton("🔄 تحديث", callback_data="adm_operations")],
+        [InlineKeyboardButton("🔙 لوحة الإدارة", callback_data="adm_main")],
+    ])
+    return text, markup
+
+
+def _audit_view(offset: int = 0):
+    rows = db_list_admin_audit(limit=10, offset=offset)
+    text = "🧾 <b>سجل التدقيق</b>\n\n"
+    if not rows:
+        text += "لا توجد سجلات في هذه الصفحة."
+    else:
+        for row in rows:
+            text += (
+                f"#{int(row['id'])} — {escape(str(row['action']))}\n"
+                f"الهدف: {escape(str(row['target_type']))} #{escape(str(row['target_id']))}\n"
+                f"الوقت: {escape(str(row['created_at']))}\n\n"
+            )
+    nav = []
+    if offset:
+        nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_audit:{max(0, offset - 10)}"))
+    if len(rows) == 10:
+        nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"adm_audit:{offset + 10}"))
+    markup_rows = [nav] if nav else []
+    markup_rows += [[InlineKeyboardButton("🔙 مركز العمليات", callback_data="adm_operations")]]
+    return text, InlineKeyboardMarkup(markup_rows)
 
 
 def _admin_section_view(section: str, user_id: int):
@@ -1421,6 +1479,45 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         logger.warning("Rejected admin callback from user_id=%s", update.effective_user.id)
         return
     message = query.message
+    if data == "adm_operations":
+        text, markup = _operations_view()
+        await query.answer("✅ تم تحديث المؤشرات.")
+        try:
+            await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+        return
+    if data.startswith("adm_audit:"):
+        try:
+            offset = max(0, int(data.split(":", 1)[1]))
+        except ValueError:
+            offset = 0
+        text, markup = _audit_view(offset)
+        await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
+        return
+    if data == "adm_ref_conflicts":
+        conflicts = db_list_open_referral_conflicts(50)
+        text = "⚠️ <b>تعارضات قرارات الإحالة</b>\n\n"
+        if not conflicts:
+            text += "لا توجد تعارضات مفتوحة."
+        else:
+            for row in conflicts:
+                text += (
+                    f"#{int(row['id'])} — إحالة #{int(row['referral_id'])}\n"
+                    f"القرار: {escape(str(row['decision']))}\n"
+                    f"Telegram: {escape(str(row['telegram_result']))} | قاعدة البيانات: {escape(str(row['local_result']))}\n"
+                    f"الوقت: {escape(str(row['created_at']))}\n\n"
+                )
+        await query.edit_message_text(
+            text,
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔄 تحديث", callback_data="adm_ref_conflicts")],
+                [InlineKeyboardButton("🔙 مركز العمليات", callback_data="adm_operations")],
+            ]),
+            parse_mode=ParseMode.HTML,
+        )
+        return
     if data == "adm_referrals":
         settings = db_get_referral_settings()
         pending = db_list_free_subscription_requests("pending", 20)
