@@ -706,7 +706,6 @@ async def _handle_broadcast_callback(
             name=f"broadcast-{broadcast_id}",
         )
         return
-    
 
     await _safe_query_answer(query, "زر البث غير معروف.", show_alert=True)
 
