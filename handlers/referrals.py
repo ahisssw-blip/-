@@ -13,6 +13,74 @@ logger = logging.getLogger(__name__)
 REFERRAL_START_PAYLOAD = "free_referrals"
 
 
+def _admin_referral_card(referral):
+    text = (
+        "📥 <b>طلب انضمام عبر إحالة</b>\n\n"
+        f"رقم الطلب: <code>{int(referral['id'])}</code>\n"
+        f"المستخدم: <code>{int(referral['referred_user_id'])}</code>\n"
+        f"صاحب الرابط: <code>{int(referral['referrer_user_id'])}</code>\n"
+        f"القناة: <code>{int(referral['channel_id'])}</code>\n\n"
+        "اختر قرار Telegram؛ سيتم عرض الطلب التالي في هذه الرسالة."
+    )
+    markup = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
+        InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
+    ]])
+    return text, markup
+
+
+async def _refresh_admin_referral_queue(bot, admin_id: int):
+    stored = db.db_get_referral_admin_queue_message(admin_id)
+    if not stored:
+        return
+    next_items = db.db_list_referrals("join_requested", 1)
+    chat_id, message_id = int(stored["chat_id"]), int(stored["message_id"])
+    if not next_items:
+        try:
+            await bot.delete_message(chat_id=chat_id, message_id=message_id)
+        except TelegramError:
+            logger.info("Referral queue message could not be deleted for admin_id=%s", admin_id)
+        db.db_clear_referral_admin_queue_message(admin_id)
+        return
+    text, markup = _admin_referral_card(next_items[0])
+    try:
+        await bot.edit_message_text(
+            chat_id=chat_id, message_id=message_id, text=text,
+            reply_markup=markup, parse_mode="HTML",
+        )
+    except BadRequest as exc:
+        if "message is not modified" in str(exc).lower():
+            return
+        logger.warning("Old referral queue message is unavailable for admin_id=%s", admin_id)
+    except TelegramError:
+        logger.warning("Could not edit referral queue message for admin_id=%s", admin_id)
+    else:
+        return
+    try:
+        replacement = await bot.send_message(
+            chat_id=chat_id, text=text, reply_markup=markup, parse_mode="HTML"
+        )
+        db.db_set_referral_admin_queue_message(admin_id, chat_id, replacement.message_id)
+    except TelegramError:
+        logger.warning("Could not recreate referral queue message for admin_id=%s", admin_id)
+
+
+async def _notify_referral_admin(bot, admin_id: int, referral):
+    text, markup = _admin_referral_card(referral)
+    stored = db.db_get_referral_admin_queue_message(admin_id)
+    if stored:
+        await _refresh_admin_referral_queue(bot, admin_id)
+        return
+    try:
+        message = await bot.send_message(
+            chat_id=admin_id, text=text, reply_markup=markup, parse_mode="HTML"
+        )
+    except TelegramError:
+        logger.warning("Could not notify admin about referral join request")
+        return
+    db.db_set_referral_admin_queue_message(admin_id, admin_id, message.message_id)
+
+
 def _keyboard(
     user_id: int,
     settings: dict,
@@ -220,25 +288,8 @@ async def handle_join_request(update, context):
     )
     if not inserted or not referral:
         return
-    text = (
-        "📥 <b>طلب انضمام عبر إحالة</b>\n\n"
-        f"المستخدم: <code>{user_id}</code>\nصاحب الرابط: <code>{int(row['referrer_user_id'])}</code>\nالقناة: <code>{channel_id}</code>\n\nاختر قبول Telegram أو رفضه:"
-    )
-    markup = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{referral['id']}"),
-                InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{referral['id']}"),
-            ]
-        ]
-    )
     for admin_id in ADMIN_IDS:
-        try:
-            await context.bot.send_message(
-                chat_id=admin_id, text=text, reply_markup=markup, parse_mode="HTML"
-            )
-        except TelegramError:
-            logger.warning("Could not notify admin about referral join request")
+        await _notify_referral_admin(context.bot, admin_id, referral)
 
 
 async def handle_referral_callback(update, context) -> bool:
@@ -323,6 +374,7 @@ async def handle_referral_callback(update, context) -> bool:
             )
         if not row:
             await query.answer("الطلب عولج سابقًا.", show_alert=True)
+            await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
             return True
         try:
             decision = parts[1]
@@ -354,14 +406,20 @@ async def handle_referral_callback(update, context) -> bool:
                 logger.exception("Referral decision persisted only in Telegram: referral_id=%s", item_id)
                 await query.answer("تم تنفيذ القرار في Telegram لكن تعذر حفظه محليًا؛ أُضيف للمراجعة.", show_alert=True)
                 return True
-            await query.edit_message_text(
-                "✅ تم قبول طلب الانضمام، ويبدأ التحقق الدوري."
-                if parts[1] == "approve" and changed
-                else "❌ تم رفض طلب الانضمام."
-                if changed
-                else "الطلب عولج سابقًا."
+            await query.answer(
+                "تم القرار؛ يجري عرض الطلب التالي." if changed else "حُسم الطلب مسبقًا؛ تم تجاوزه.",
+                show_alert=not changed,
             )
+            await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
         except TelegramError:
+            with db.db_lock:
+                latest = db.get_db().execute(
+                    "SELECT status FROM referrals WHERE id=?", (item_id,)
+                ).fetchone()
+            if latest and latest["status"] != "join_requested":
+                await query.answer("حُسم الطلب مسبقًا بواسطة مشرف آخر؛ تم تجاوزه.", show_alert=True)
+                await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
+                return True
             db.db_record_referral_conflict(
                 item_id,
                 parts[1],
