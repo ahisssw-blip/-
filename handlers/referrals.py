@@ -26,7 +26,9 @@ def _admin_referral_card(referral):
     markup = InlineKeyboardMarkup([[
         InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
         InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
-    ]])
+    ], [InlineKeyboardButton(
+        "🗃 إخفاء الطلب القديم من القائمة", callback_data=f"ref:hide:{int(referral['id'])}"
+    )]])
     return text, markup
 
 
@@ -80,6 +82,47 @@ async def _notify_referral_admin(bot, admin_id: int, referral):
         logger.warning("Could not notify admin about referral join request")
         return
     db.db_set_referral_admin_queue_message(admin_id, admin_id, message.message_id)
+
+
+async def _refresh_admin_referral_list_message(query, admin_id: int):
+    """Refresh a static admin list after a decision; the dedicated queue is handled separately."""
+    message = query.message
+    if not message:
+        return
+    stored = db.db_get_referral_admin_queue_message(admin_id)
+    if (
+        stored
+        and int(stored["message_id"]) == int(message.message_id)
+        and int(stored["chat_id"]) == int(message.chat.id)
+    ):
+        return
+    referrals = db.db_list_referrals("join_requested", 25)
+    total = db.db_count_pending_referrals()
+    text = f"📥 طلبات الانضمام الجديدة ({total})\n\n"
+    rows = []
+    for referral in referrals:
+        referral_id = int(referral["id"])
+        text += (
+            f"#{referral_id} — المستخدم <code>{int(referral['referred_user_id'])}</code> "
+            f"عبر <code>{int(referral['referrer_user_id'])}</code>\n"
+        )
+        rows.append([
+            InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{referral_id}"),
+            InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{referral_id}"),
+        ])
+        rows.append([InlineKeyboardButton(
+            "🗃 إخفاء الطلب القديم من القائمة", callback_data=f"adm_ref_join_hide:{referral_id}"
+        )])
+    if not referrals:
+        text += "لا توجد طلبات معلقة ظاهرة."
+    if total:
+        rows.append([InlineKeyboardButton("✅ قبول كل الطلبات المعلقة", callback_data="adm_ref_join_bulk_confirm")])
+    rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
+    try:
+        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows), parse_mode="HTML")
+    except BadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            logger.warning("Could not refresh admin referral list after a decision")
 
 
 def _keyboard(
@@ -364,18 +407,35 @@ async def handle_referral_callback(update, context) -> bool:
     except ValueError:
         await query.answer("طلب غير صالح.", show_alert=True)
         return True
+    if parts[1] == "hide":
+        hidden = db.db_hide_pending_referral(
+            item_id, update.effective_user.id, "أرشفة يدوية من رسالة طابور الإحالات"
+        )
+        await query.answer(
+            "أُخفي من قائمة الإدارة فقط؛ لم يتغير طلب Telegram."
+            if hidden else "الطلب حُسم أو أُخفي سابقًا.",
+            show_alert=True,
+        )
+        await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
+        await _refresh_admin_referral_list_message(query, update.effective_user.id)
+        return True
     if parts[1] in {"approve", "reject"}:
         with db.db_lock:
             row = (
                 db.get_db()
                 .execute(
-                    "SELECT * FROM referrals WHERE id=? AND status='join_requested'", (item_id,)
+                    """SELECT r.* FROM referrals r WHERE r.id=? AND r.status='join_requested'
+                       AND NOT EXISTS (
+                           SELECT 1 FROM referral_admin_hidden_requests h WHERE h.referral_id=r.id
+                       )""",
+                    (item_id,),
                 )
                 .fetchone()
             )
         if not row:
             await query.answer("الطلب عولج سابقًا.", show_alert=True)
             await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
+            await _refresh_admin_referral_list_message(query, update.effective_user.id)
             return True
         try:
             decision = parts[1]
@@ -412,7 +472,8 @@ async def handle_referral_callback(update, context) -> bool:
                 show_alert=not changed,
             )
             await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
-        except TelegramError:
+            await _refresh_admin_referral_list_message(query, update.effective_user.id)
+        except TelegramError as exc:
             latest = None
             # A competing admin may have completed Telegram's decision just before
             # committing the corresponding SQLite status. Re-read briefly so the
@@ -429,6 +490,30 @@ async def handle_referral_callback(update, context) -> bool:
             if latest and latest["status"] != "join_requested":
                 await query.answer("حُسم الطلب مسبقًا بواسطة مشرف آخر؛ تم تجاوزه.", show_alert=True)
                 await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
+                await _refresh_admin_referral_list_message(query, update.effective_user.id)
+                return True
+            error_text = str(exc).lower().replace("_", " ")
+            stale_indicators = (
+                "request not found",
+                "join request not found",
+                "request is not pending",
+                "not pending",
+                "already a participant",
+                "already participant",
+                "already a member",
+            )
+            if isinstance(exc, BadRequest) and any(marker in error_text for marker in stale_indicators):
+                db.db_hide_pending_referral(
+                    item_id,
+                    update.effective_user.id,
+                    f"Telegram أفاد أن الطلب غير معلق: {str(exc)[:300]}",
+                )
+                await query.answer(
+                    "الطلب لم يعد معلقًا في Telegram؛ أُخفي من قائمة الإدارة.",
+                    show_alert=True,
+                )
+                await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
+                await _refresh_admin_referral_list_message(query, update.effective_user.id)
                 return True
             db.db_record_referral_conflict(
                 item_id,
@@ -438,7 +523,13 @@ async def handle_referral_callback(update, context) -> bool:
                 "تعذر تأكيد نتيجة Telegram؛ لم تُغيّر قاعدة البيانات.",
                 update.effective_user.id,
             )
-            logger.warning("Telegram join request decision failed; DB state unchanged")
+            logger.warning(
+                "Telegram join request decision failed; referral_id=%s decision=%s error_type=%s error=%s",
+                item_id,
+                parts[1],
+                type(exc).__name__,
+                str(exc),
+            )
             await query.answer(
                 "تعذر تأكيد حالة الطلب من Telegram؛ أبقيناه للمراجعة ولم نغيّر قاعدة البيانات.",
                 show_alert=True,
