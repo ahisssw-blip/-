@@ -52,8 +52,9 @@ from database import (
     db_change_referral_channel,
     db_list_free_subscription_requests,
     db_list_referrals,
-    db_hide_pending_referral,
     db_approve_referral,
+    db_hide_pending_referral,
+    db_record_referral_conflict,
     db_count_pending_referrals,
     db_get_referral_promoter_stats,
     db_count_admin_support_notifications,
@@ -1581,7 +1582,10 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 callback_data=f"adm_ref_join_hide:{int(referral['id'])}",
             )])
         if total_pending:
-            rows.append([InlineKeyboardButton("✅ قبول كل الطلبات المعلقة", callback_data="adm_ref_join_bulk_confirm")])
+            rows.append([InlineKeyboardButton(
+                "✅ قبول الطلبات القديمة وإخفاء غير القابل للحسم",
+                callback_data="adm_ref_join_bulk_confirm",
+            )])
         rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
         await query.edit_message_text(
             text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML
@@ -1621,7 +1625,10 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         if not referrals:
             text += "لا توجد طلبات معلقة ظاهرة."
         if total_pending:
-            rows.append([InlineKeyboardButton("✅ قبول كل الطلبات المعلقة", callback_data="adm_ref_join_bulk_confirm")])
+            rows.append([InlineKeyboardButton(
+                "✅ قبول الطلبات القديمة وإخفاء غير القابل للحسم",
+                callback_data="adm_ref_join_bulk_confirm",
+            )])
         rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
         await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML)
         return
@@ -1629,7 +1636,8 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         total = db_count_pending_referrals()
         await query.edit_message_text(
             f"⚠️ تأكيد قبول جميع طلبات الانضمام المعلقة؟\n\nالعدد الحالي: {total}\n"
-            "سيُرسل قرار القبول إلى Telegram لكل طلب على حدة. الطلبات التي تفشل ستبقى للمراجعة.",
+            "سيحاول البوت قبول كل طلب على حدة. ما لا يمكن تأكيده سيُسجّل للمراجعة ويُخفى من قائمة المعلّق؛ "
+            "والطلبات التي حُسمت مسبقًا سيتم تجاوزها.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("تأكيد القبول", callback_data="adm_ref_join_bulk_execute")],
                 [InlineKeyboardButton("إلغاء", callback_data="adm_ref_join_requests")],
@@ -1638,7 +1646,19 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         return
     if data == "adm_ref_join_bulk_execute":
         referrals = db_list_referrals("join_requested", 10000)
-        succeeded = failed = skipped = 0
+        succeeded = hidden_for_review = skipped = failed = 0
+
+        def archive_for_review(referral_id, telegram_result, local_result, detail):
+            hidden = db_hide_pending_referral(
+                referral_id, update.effective_user.id, str(detail)[:500]
+            )
+            if hidden:
+                db_record_referral_conflict(
+                    referral_id, "approve", telegram_result, local_result,
+                    str(detail)[:500], update.effective_user.id,
+                )
+            return hidden
+
         for referral in referrals:
             referral_id = int(referral["id"])
             try:
@@ -1646,31 +1666,69 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                     chat_id=int(referral["channel_id"]),
                     user_id=int(referral["referred_user_id"]),
                 )
-            except TelegramError:
-                failed += 1
-                logger.warning("Bulk referral approval failed for referral_id=%s", referral_id)
-                continue
-            try:
-                if db_approve_referral(referral_id, update.effective_user.id):
-                    succeeded += 1
-                else:
-                    skipped += 1
-            except Exception:
-                failed += 1
+            except TelegramError as exc:
                 try:
-                    from database import db_record_referral_conflict
-                    db_record_referral_conflict(
-                        referral_id, "approve", "approved", "error",
-                        "قبِل Telegram الطلب لكن تعذر حفظ الحالة محليًا؛ يلزم تحقق يدوي.",
-                        update.effective_user.id,
+                    hidden = archive_for_review(
+                        referral_id,
+                        "unknown",
+                        "unchanged",
+                        f"تعذر تأكيد قبول Telegram؛ أُخفي للمراجعة: {type(exc).__name__}: {str(exc)[:300]}",
                     )
                 except Exception:
-                    logger.exception("Could not persist bulk referral approval conflict: referral_id=%s", referral_id)
+                    failed += 1
+                    logger.exception("Could not archive bulk approval failure: referral_id=%s", referral_id)
+                    continue
+                if not hidden:
+                    skipped += 1
+                    continue
+                hidden_for_review += 1
+                logger.warning(
+                    "Bulk referral approval failed; referral_id=%s error_type=%s error=%s",
+                    referral_id, type(exc).__name__, str(exc),
+                )
+                continue
+            try:
+                changed = db_approve_referral(referral_id, update.effective_user.id)
+            except Exception as exc:
+                try:
+                    hidden = archive_for_review(
+                        referral_id,
+                        "approved",
+                        "error",
+                        f"قبِل Telegram الطلب لكن تعذر حفظ الحالة المحلية؛ أُخفي للمراجعة: {str(exc)[:300]}",
+                    )
+                except Exception:
+                    failed += 1
+                    logger.exception("Could not archive local persistence failure: referral_id=%s", referral_id)
+                    continue
+                if hidden:
+                    hidden_for_review += 1
+                else:
+                    skipped += 1
                 logger.exception("Telegram approved referral but DB update failed: referral_id=%s", referral_id)
+                continue
+            if changed:
+                succeeded += 1
+            else:
+                try:
+                    hidden = archive_for_review(
+                        referral_id,
+                        "approved",
+                        "unchanged",
+                        "نفّذ Telegram القبول لكن لم تتغير الحالة المحلية؛ أُخفي للمراجعة.",
+                    )
+                    if hidden:
+                        hidden_for_review += 1
+                    else:
+                        skipped += 1
+                except Exception:
+                    failed += 1
+                    logger.exception("Could not archive unpersisted approval: referral_id=%s", referral_id)
         remaining = db_count_pending_referrals()
         await query.edit_message_text(
             f"اكتملت محاولة المعالجة المتسلسلة.\n✅ نُفذ وحُفظ: {succeeded}\n"
-            f"⚠️ فشل أو يحتاج مراجعة: {failed}\n⏭ تم حسمه من مشرف آخر: {skipped}\n"
+            f"🗃 أُخفي للمراجعة: {hidden_for_review}\n⏭ حُسم مسبقًا أو أُخفي: {skipped}\n"
+            f"⚠️ تعذر تسجيله/أرشفته: {failed}\n"
             f"المتبقي: {remaining}",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("📥 مراجعة المتبقي", callback_data="adm_ref_join_requests")],
