@@ -369,6 +369,12 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','revoked')),
                 UNIQUE(referrer_user_id, channel_id)
             );
+            CREATE TABLE IF NOT EXISTS referral_admin_queue_messages (
+                admin_id INTEGER PRIMARY KEY,
+                chat_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS referrals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 referrer_user_id INTEGER NOT NULL,
@@ -5250,5 +5256,53 @@ def db_list_referrals(status: str = "join_requested", limit: int = 100) -> list[
     with db_lock:
         return get_db().execute(
             "SELECT * FROM referrals WHERE status=? ORDER BY id LIMIT ?",
-            (status, max(1, min(int(limit), 500))),
+            (status, max(1, min(int(limit), 10000))),
         ).fetchall()
+
+
+def db_get_referral_admin_queue_message(admin_id: int) -> sqlite3.Row | None:
+    with db_lock:
+        return get_db().execute(
+            "SELECT * FROM referral_admin_queue_messages WHERE admin_id=?",
+            (int(admin_id),),
+        ).fetchone()
+
+
+def db_set_referral_admin_queue_message(admin_id: int, chat_id: int, message_id: int) -> None:
+    with db_lock:
+        get_db().execute(
+            """INSERT INTO referral_admin_queue_messages(admin_id,chat_id,message_id,updated_at)
+               VALUES(?,?,?,?) ON CONFLICT(admin_id) DO UPDATE SET
+               chat_id=excluded.chat_id,message_id=excluded.message_id,updated_at=excluded.updated_at""",
+            (int(admin_id), int(chat_id), int(message_id), _utc_now()),
+        )
+
+
+def db_clear_referral_admin_queue_message(admin_id: int) -> None:
+    with db_lock:
+        get_db().execute(
+            "DELETE FROM referral_admin_queue_messages WHERE admin_id=?", (int(admin_id),)
+        )
+
+
+def db_get_referral_promoter_stats(limit: int = 25, offset: int = 0) -> list[sqlite3.Row]:
+    """Return promoters ranked by verified counted referrals, including active invite links."""
+    with db_lock:
+        return get_db().execute(
+            """SELECT l.referrer_user_id,l.invite_link,l.channel_id,l.created_at,l.status,
+                      COUNT(CASE WHEN r.status='counted' THEN 1 END) AS counted,
+                      COUNT(CASE WHEN r.status IN ('join_requested','approved_pending') THEN 1 END) AS pending,
+                      COUNT(r.id) AS total
+               FROM referral_invite_links l LEFT JOIN referrals r
+                 ON r.referrer_user_id=l.referrer_user_id AND r.channel_id=l.channel_id
+               GROUP BY l.id ORDER BY counted DESC,total DESC,l.created_at ASC
+               LIMIT ? OFFSET ?""",
+            (max(1, min(int(limit), 50)), max(0, int(offset))),
+        ).fetchall()
+
+
+def db_count_pending_referrals() -> int:
+    with db_lock:
+        return int(get_db().execute(
+            "SELECT COUNT(*) FROM referrals WHERE status='join_requested'"
+        ).fetchone()[0])
