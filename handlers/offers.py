@@ -8,6 +8,7 @@ import html
 import json
 import logging
 import secrets
+import sqlite3
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
@@ -1177,7 +1178,15 @@ async def _notify_user_offer_decision(
 
 async def expire_due_offer_claims_job(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Replace expired offer cards with a clear expiration notice."""
-    for claim in db_expire_due_offer_claims():
+    try:
+        expired_claims = db_expire_due_offer_claims()
+    except sqlite3.OperationalError:
+        # OperationalError is often caused by a transient SQLite lock, but its
+        # exact message is needed to distinguish that from schema/storage faults.
+        # Keep the existing outer error reporting while recording the traceback.
+        logger.exception("SQLite OperationalError while expiring due offer claims")
+        raise
+    for claim in expired_claims:
         chat_id = claim.get("view_chat_id") or claim.get("user_id")
         message_id = claim.get("view_message_id")
         if message_id:
