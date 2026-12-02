@@ -52,6 +52,9 @@ from database import (
     db_change_referral_channel,
     db_list_free_subscription_requests,
     db_list_referrals,
+    db_approve_referral,
+    db_count_pending_referrals,
+    db_get_referral_promoter_stats,
     db_count_admin_support_notifications,
     db_count_open_referral_conflicts,
     db_count_pending_offer_payments,
@@ -1540,6 +1543,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 )],
                 [InlineKeyboardButton("📡 اختيار قناة الدعوات", callback_data="adm_ref_channels")],
                 [InlineKeyboardButton("📥 طلبات الانضمام الجديدة", callback_data="adm_ref_join_requests")],
+                [InlineKeyboardButton("🏆 سجل المروجين وترتيبهم", callback_data="adm_ref_leaderboard:0")],
                 [InlineKeyboardButton("⏱ تعديل مدة التحقق", callback_data="adm_ref_setting:count_hours")],
                 [InlineKeyboardButton("🎯 تعديل النقاط المطلوبة", callback_data="adm_ref_setting:points_required")],
                 [InlineKeyboardButton("📅 تعديل مدة الاشتراك", callback_data="adm_ref_setting:free_duration_days")],
@@ -1557,7 +1561,8 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         return
     if data == "adm_ref_join_requests":
         referrals = db_list_referrals("join_requested", 50)
-        text = "📥 طلبات الانضمام الجديدة\n\n"
+        total_pending = db_count_pending_referrals()
+        text = f"📥 طلبات الانضمام الجديدة ({total_pending})\n\n"
         if not referrals:
             text += "لا توجد طلبات معلقة حاليًا."
         rows = []
@@ -1570,10 +1575,90 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
                 InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
             ])
+        if total_pending:
+            rows.append([InlineKeyboardButton("✅ قبول كل الطلبات المعلقة", callback_data="adm_ref_join_bulk_confirm")])
         rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
         await query.edit_message_text(
             text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML
         )
+        return
+    if data == "adm_ref_join_bulk_confirm":
+        total = db_count_pending_referrals()
+        await query.edit_message_text(
+            f"⚠️ تأكيد قبول جميع طلبات الانضمام المعلقة؟\n\nالعدد الحالي: {total}\n"
+            "سيُرسل قرار القبول إلى Telegram لكل طلب على حدة. الطلبات التي تفشل ستبقى للمراجعة.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("تأكيد القبول", callback_data="adm_ref_join_bulk_execute")],
+                [InlineKeyboardButton("إلغاء", callback_data="adm_ref_join_requests")],
+            ]),
+        )
+        return
+    if data == "adm_ref_join_bulk_execute":
+        referrals = db_list_referrals("join_requested", 10000)
+        succeeded = failed = skipped = 0
+        for referral in referrals:
+            referral_id = int(referral["id"])
+            try:
+                await context.bot.approve_chat_join_request(
+                    chat_id=int(referral["channel_id"]),
+                    user_id=int(referral["referred_user_id"]),
+                )
+            except TelegramError:
+                failed += 1
+                logger.warning("Bulk referral approval failed for referral_id=%s", referral_id)
+                continue
+            try:
+                if db_approve_referral(referral_id, update.effective_user.id):
+                    succeeded += 1
+                else:
+                    skipped += 1
+            except Exception:
+                failed += 1
+                try:
+                    from database import db_record_referral_conflict
+                    db_record_referral_conflict(
+                        referral_id, "approve", "approved", "error",
+                        "قبِل Telegram الطلب لكن تعذر حفظ الحالة محليًا؛ يلزم تحقق يدوي.",
+                        update.effective_user.id,
+                    )
+                except Exception:
+                    logger.exception("Could not persist bulk referral approval conflict: referral_id=%s", referral_id)
+                logger.exception("Telegram approved referral but DB update failed: referral_id=%s", referral_id)
+        remaining = db_count_pending_referrals()
+        await query.edit_message_text(
+            f"اكتملت محاولة المعالجة المتسلسلة.\n✅ نُفذ وحُفظ: {succeeded}\n"
+            f"⚠️ فشل أو يحتاج مراجعة: {failed}\n⏭ تم حسمه من مشرف آخر: {skipped}\n"
+            f"المتبقي: {remaining}",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("📥 مراجعة المتبقي", callback_data="adm_ref_join_requests")],
+                [InlineKeyboardButton("🔙 إدارة الدعوات", callback_data="adm_referrals")],
+            ]),
+        )
+        return
+    if data.startswith("adm_ref_leaderboard:"):
+        try:
+            page = max(0, int(data.rsplit(":", 1)[1]))
+        except ValueError:
+            page = 0
+        items = db_get_referral_promoter_stats(10, page * 10)
+        text = f"🏆 سجل المروجين — الصفحة {page + 1}\nترتيب حسب الإحالات المحتسبة فعليًا\n\n"
+        if not items:
+            text += "لا توجد روابط دعوة مسجلة."
+        for index, item in enumerate(items, page * 10 + 1):
+            text += (
+                f"{index}. المستخدم <code>{int(item['referrer_user_id'])}</code>\n"
+                f"✅ منضمون محتسبون: {int(item['counted'])} | ⏳ معلقة: {int(item['pending'])}\n"
+                f"الرابط: <code>{escape(str(item['invite_link']))}</code>\n"
+                f"الحالة: {'نشط' if item['status'] == 'active' else 'ملغى'}\n\n"
+            )
+        nav = []
+        if page:
+            nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_ref_leaderboard:{page - 1}"))
+        if len(items) == 10:
+            nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"adm_ref_leaderboard:{page + 1}"))
+        rows = [nav] if nav else []
+        rows.append([InlineKeyboardButton("🔙 إدارة الدعوات", callback_data="adm_referrals")])
+        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML)
         return
     if data == "adm_ref_toggle":
         settings = db_get_referral_settings()
