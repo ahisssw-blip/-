@@ -1,5 +1,6 @@
 """Conservative invitation referrals: Telegram approval is always manual."""
 
+import asyncio
 import logging
 from html import escape
 from telegram import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
@@ -412,10 +413,19 @@ async def handle_referral_callback(update, context) -> bool:
             )
             await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
         except TelegramError:
-            with db.db_lock:
-                latest = db.get_db().execute(
-                    "SELECT status FROM referrals WHERE id=?", (item_id,)
-                ).fetchone()
+            latest = None
+            # A competing admin may have completed Telegram's decision just before
+            # committing the corresponding SQLite status. Re-read briefly so the
+            # stale button is skipped instead of being reported as an ordinary failure.
+            for attempt in range(5):
+                with db.db_lock:
+                    latest = db.get_db().execute(
+                        "SELECT status FROM referrals WHERE id=?", (item_id,)
+                    ).fetchone()
+                if not latest or latest["status"] != "join_requested":
+                    break
+                if attempt < 4:
+                    await asyncio.sleep(0.1)
             if latest and latest["status"] != "join_requested":
                 await query.answer("حُسم الطلب مسبقًا بواسطة مشرف آخر؛ تم تجاوزه.", show_alert=True)
                 await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
@@ -430,8 +440,10 @@ async def handle_referral_callback(update, context) -> bool:
             )
             logger.warning("Telegram join request decision failed; DB state unchanged")
             await query.answer(
-                "تعذر تنفيذ القرار في Telegram؛ لم تتغير قاعدة البيانات.", show_alert=True
+                "تعذر تأكيد حالة الطلب من Telegram؛ أبقيناه للمراجعة ولم نغيّر قاعدة البيانات.",
+                show_alert=True,
             )
+            await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
         return True
     if parts[1] in {"subapprove", "subreject"}:
         approved = parts[1] == "subapprove"
