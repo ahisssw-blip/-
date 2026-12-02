@@ -52,6 +52,7 @@ from database import (
     db_change_referral_channel,
     db_list_free_subscription_requests,
     db_list_referrals,
+    db_hide_pending_referral,
     db_approve_referral,
     db_count_pending_referrals,
     db_get_referral_promoter_stats,
@@ -1560,7 +1561,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             logger.info("Referral admin view was already up to date")
         return
     if data == "adm_ref_join_requests":
-        referrals = db_list_referrals("join_requested", 50)
+        referrals = db_list_referrals("join_requested", 25)
         total_pending = db_count_pending_referrals()
         text = f"📥 طلبات الانضمام الجديدة ({total_pending})\n\n"
         if not referrals:
@@ -1575,12 +1576,54 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
                 InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
             ])
+            rows.append([InlineKeyboardButton(
+                "🗃 إخفاء الطلب القديم من القائمة",
+                callback_data=f"adm_ref_join_hide:{int(referral['id'])}",
+            )])
         if total_pending:
             rows.append([InlineKeyboardButton("✅ قبول كل الطلبات المعلقة", callback_data="adm_ref_join_bulk_confirm")])
         rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
         await query.edit_message_text(
             text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML
         )
+        return
+    if data.startswith("adm_ref_join_hide:"):
+        try:
+            referral_id = int(data.rsplit(":", 1)[1])
+        except ValueError:
+            await query.answer("معرّف الطلب غير صالح.", show_alert=True)
+            return
+        hidden = db_hide_pending_referral(
+            referral_id, update.effective_user.id, "أرشفة يدوية من قائمة الطلبات الإدارية"
+        )
+        await query.answer(
+            "أُخفي من قائمة الإدارة فقط؛ لم يتغير طلب Telegram."
+            if hidden else "الطلب حُسم أو أُخفي سابقًا.",
+            show_alert=True,
+        )
+        referrals = db_list_referrals("join_requested", 25)
+        total_pending = db_count_pending_referrals()
+        text = f"📥 طلبات الانضمام الجديدة ({total_pending})\n\n"
+        rows = []
+        for referral in referrals:
+            text += (
+                f"#{int(referral['id'])} — المستخدم <code>{int(referral['referred_user_id'])}</code> "
+                f"عبر <code>{int(referral['referrer_user_id'])}</code>\n"
+            )
+            rows.append([
+                InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
+                InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
+            ])
+            rows.append([InlineKeyboardButton(
+                "🗃 إخفاء الطلب القديم من القائمة",
+                callback_data=f"adm_ref_join_hide:{int(referral['id'])}",
+            )])
+        if not referrals:
+            text += "لا توجد طلبات معلقة ظاهرة."
+        if total_pending:
+            rows.append([InlineKeyboardButton("✅ قبول كل الطلبات المعلقة", callback_data="adm_ref_join_bulk_confirm")])
+        rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
+        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML)
         return
     if data == "adm_ref_join_bulk_confirm":
         total = db_count_pending_referrals()
