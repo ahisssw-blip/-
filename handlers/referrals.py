@@ -79,8 +79,9 @@ def _referral_explanation_view():
         "ℹ️ <b>كيف يعمل الاشتراك المجاني بالدعوات؟</b>\n\n"
         "1. أنشئ رابطك وشاركه بنفسك؛ لا تُحتسب نقطة عند النسخ أو المشاركة.\n"
         "2. يرسل المدعو طلب انضمام إلى القناة.\n"
-        "3. يقبل أي أدمن في القناة الطلب؛ عند دخول المدعو تُحتسب الإحالة مباشرة.\n"
-        "4. تُلغى الإحالة إذا لم يكتمل الانضمام أو غادر المدعو لاحقًا.\n\n"
+        f"3. يقبل أي أدمن في القناة الطلب؛ تبدأ فترة تحقق مدتها {int(settings.get('count_hours') or 48)} ساعة.\n"
+        "4. بعد انتهاء فترة التحقق يفحص البوت بقاء المدعو؛ عند بقائه تُحتسب الإحالة.\n"
+        "5. تُلغى الإحالة إذا لم يكتمل الانضمام أو غادر المدعو.\n\n"
         "تغيير قناة الدعوات لا يحذف الإحالات أو النقاط القديمة؛ الروابط الجديدة تخص القناة الحالية."
     )
     return text, InlineKeyboardMarkup(
@@ -102,7 +103,7 @@ def _referral_details_view(user_id: int, page: int = 0):
     }
     text = (
         "📋 <b>تفاصيل إحالاتي</b>\n\n"
-        "لا تُحتسب النقطة عند فتح الرابط أو إرسال الطلب؛ تُحتسب مباشرة بعد قبول أي أدمن للقناة ودخول العضو.\n\n"
+        "لا تُحتسب النقطة عند فتح الرابط أو إرسال الطلب؛ تبدأ فترة التحقق بعد قبول أي أدمن للقناة، ثم تُحتسب عند اكتمالها وبقاء العضو.\n\n"
     )
     if not referrals:
         text += "لا توجد إحالات مسجلة بعد."
@@ -220,7 +221,7 @@ async def create_invite(update, context):
 
 
 async def handle_chat_member_update(update, context):
-    """Create and count a referral when any channel admin accepts the request."""
+    """Create a referral and start verification after an admin accepts the request."""
     change = update.chat_member
     if not change or change.chat.type not in ("channel", "supergroup"):
         return
@@ -246,13 +247,14 @@ async def handle_chat_member_update(update, context):
         )
     if not referral_link or int(referral_link["referrer_user_id"]) == int(new_member.user.id):
         return
-    db.db_create_referral_join_request(
+    inserted, referral = db.db_create_referral_join_request(
         int(referral_link["referrer_user_id"]),
         int(new_member.user.id),
         int(change.chat.id),
         invite_link,
     )
-    db.db_mark_referral_joined(int(new_member.user.id), int(change.chat.id), invite_link)
+    if referral and referral["status"] == "join_requested":
+        db.db_approve_referral(int(referral["id"]), 0)
 
 
 async def handle_referral_callback(update, context) -> bool:
@@ -341,20 +343,17 @@ async def handle_referral_callback(update, context) -> bool:
 
 
 async def referral_membership_check_job(context):
-    # This is a reconciliation fallback for missed chat-member updates. The
-    # channel admin has already made the decision in Telegram; the bot only
-    # observes whether the user is now a member and persists the referral.
-    for row in db.db_list_referrals("join_requested", 500):
+    for row in db.db_list_due_referrals():
         try:
             member = await context.bot.get_chat_member(
                 chat_id=int(row["channel_id"]), user_id=int(row["referred_user_id"])
             )
-            if getattr(member, "status", "") in {"member", "administrator", "creator"}:
-                db.db_mark_referral_joined(
-                    int(row["referred_user_id"]), int(row["channel_id"]), str(row["invite_link"])
-                )
+            db.db_promote_due_referral(
+                int(row["id"]),
+                getattr(member, "status", "") in {"member", "administrator", "creator"},
+            )
         except Exception:
-            logger.warning("Referral membership check failed without changing state")
+            logger.warning("Referral verification failed without changing state")
     cursor_key = "referral_membership_cursor"
     after_id = int(context.application.bot_data.get(cursor_key, 0) or 0)
     counted_rows = db.db_list_active_counted_referrals(500, after_id)
