@@ -1498,7 +1498,7 @@ def build_publisher_conversation() -> ConversationHandler:
     callback = CallbackQueryHandler(callback_router, pattern=r"^pub:")
     return ConversationHandler(
         entry_points=[CallbackQueryHandler(start_publisher, pattern=r"^pub:menu$")],
-        per_message=True,
+        per_message=False,
         states={
             MENU: [callback],
             WAIT_CHANNEL: [
