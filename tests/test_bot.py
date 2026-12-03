@@ -328,31 +328,73 @@ class BotIntegrationTests(unittest.TestCase):
                 .fetchone()
             )
         self.assertEqual(current["status"], "join_requested")
-        self.assertEqual(database.db_count_open_referral_conflicts(), 1)
+        self.assertEqual(database.db_count_open_referral_conflicts(), 0)
 
-    def test_new_migration_is_idempotent_and_preserves_old_referrals(self):
+    def test_referral_confirmed_stale_telegram_error_deletes_pending_row(self):
+        from handlers.referrals import handle_referral_callback
+
+        database.db_set_referral_settings(enabled=True, channel_id=-1001, actor_id=777)
+        database.db_create_user_invite_link(2306, -1001, "https://t.me/+stale-ref")
+        inserted, referral = database.db_create_referral_join_request(
+            2306, 3306, -1001, "https://t.me/+stale-ref"
+        )
+        self.assertTrue(inserted)
+
+        class StaleDecisionBot:
+            async def approve_chat_join_request(self, **kwargs):
+                raise BadRequest("Bad Request: USER_ALREADY_PARTICIPANT")
+
+        query = FakeQuery(f"ref:approve:{referral['id']}")
+        update = SimpleNamespace(callback_query=query, effective_user=FakeUser(777))
+        asyncio.run(handle_referral_callback(update, SimpleNamespace(bot=StaleDecisionBot())))
+        with database.db_lock:
+            current = (
+                database.get_db()
+                .execute("SELECT id FROM referrals WHERE id=?", (referral["id"],))
+                .fetchone()
+            )
+        self.assertIsNone(current)
+
+    def test_new_migration_is_idempotent_and_purges_legacy_hidden_referrals(self):
         database.db_set_referral_settings(enabled=True, channel_id=-1001, actor_id=777)
         database.db_create_user_invite_link(2303, -1001, "https://t.me/+migration-ref")
         inserted, referral = database.db_create_referral_join_request(
             2303, 3303, -1001, "https://t.me/+migration-ref"
         )
         self.assertTrue(inserted)
+        with database.db_lock:
+            conn = database.get_db()
+            conn.execute(
+                "CREATE TABLE referral_admin_hidden_requests "
+                "(referral_id INTEGER PRIMARY KEY, hidden_by INTEGER, hidden_at TEXT, hidden_reason TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO referral_admin_hidden_requests VALUES(?,?,?,?)",
+                (referral["id"], 777, "2026-01-01", "legacy archive"),
+            )
+            conn.execute(
+                "INSERT INTO referral_decision_conflicts "
+                "(referral_id,actor_id,decision,detail,created_at) VALUES(?,?,?,?,?)",
+                (referral["id"], 777, "approve", "legacy archive", "2026-01-01"),
+            )
+            conn.commit()
         database.init_db()
         database.init_db()
         with database.db_lock:
-            table = (
-                database.get_db()
-                .execute(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name='referral_decision_conflicts'"
-                )
-                .fetchone()
-            )
-        self.assertIsNotNone(table)
-        self.assertIsNotNone(
-            database.get_db()
-            .execute("SELECT id FROM referrals WHERE id=?", (referral["id"],))
-            .fetchone()
-        )
+            conn = database.get_db()
+            legacy_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='referral_admin_hidden_requests'"
+            ).fetchone()
+            referral_row = conn.execute(
+                "SELECT id FROM referrals WHERE id=?", (referral["id"],)
+            ).fetchone()
+            conflict_count = conn.execute(
+                "SELECT COUNT(*) FROM referral_decision_conflicts WHERE referral_id=?",
+                (referral["id"],),
+            ).fetchone()[0]
+        self.assertIsNone(legacy_table)
+        self.assertIsNone(referral_row)
+        self.assertEqual(conflict_count, 0)
 
     def test_offer_defaults_are_persisted_and_independent_from_payment_settings(self):
         database.db_set_offer_default("title", "عنوان افتراضي")
@@ -369,23 +411,30 @@ class BotIntegrationTests(unittest.TestCase):
             ("12", "TRC-wallet", "BEP-wallet"),
         )
 
-    def test_referral_admin_queue_paginates_and_hidden_requests_can_be_restored(self):
+    def test_unprocessable_referral_is_deleted_only_while_pending(self):
         database.db_create_user_invite_link(2307, -1001, "https://t.me/+queue-page")
-        created = []
-        for referred_id in (3307, 3308, 3309):
-            inserted, referral = database.db_create_referral_join_request(
-                2307, referred_id, -1001, "https://t.me/+queue-page"
+        inserted, referral = database.db_create_referral_join_request(
+            2307, 3307, -1001, "https://t.me/+queue-page"
+        )
+        self.assertTrue(inserted)
+        self.assertEqual(database.db_count_pending_referrals(), 1)
+        self.assertTrue(database.db_delete_unprocessable_referral(referral["id"]))
+        self.assertEqual(database.db_count_pending_referrals(), 0)
+        self.assertFalse(database.db_delete_unprocessable_referral(referral["id"]))
+
+        inserted, approved = database.db_create_referral_join_request(
+            2307, 3308, -1001, "https://t.me/+queue-page"
+        )
+        self.assertTrue(inserted)
+        self.assertTrue(database.db_approve_referral(approved["id"], 777))
+        self.assertFalse(database.db_delete_unprocessable_referral(approved["id"]))
+        with database.db_lock:
+            row = (
+                database.get_db()
+                .execute("SELECT status FROM referrals WHERE id=?", (approved["id"],))
+                .fetchone()
             )
-            self.assertTrue(inserted)
-            created.append(referral)
-        self.assertEqual(database.db_count_pending_referrals(), 3)
-        self.assertEqual(len(database.db_list_referrals("join_requested", 1, 1)), 1)
-        self.assertTrue(database.db_hide_pending_referral(created[0]["id"], 777, "test archive"))
-        self.assertEqual(database.db_count_pending_referrals(), 2)
-        self.assertEqual(database.db_count_hidden_pending_referrals(), 1)
-        self.assertEqual(database.db_list_hidden_pending_referrals(10)[0]["id"], created[0]["id"])
-        self.assertTrue(database.db_unhide_pending_referral(created[0]["id"], 777))
-        self.assertEqual(database.db_count_pending_referrals(), 3)
+        self.assertEqual(row["status"], "approved_pending")
 
     def test_admin_referrals_ignores_unchanged_message_bad_request(self):
         from handlers.admin import handle_admin_callback
