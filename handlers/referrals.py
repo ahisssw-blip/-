@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import sqlite3
 from html import escape
 from telegram import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, TelegramError
@@ -459,7 +460,17 @@ async def handle_referral_callback(update, context) -> bool:
         await query.answer("طلب غير صالح.", show_alert=True)
         return True
     if parts[1] == "delete":
-        deleted = db.db_delete_unprocessable_referral(item_id)
+        try:
+            deleted = db.db_delete_unprocessable_referral(item_id)
+        except sqlite3.OperationalError:
+            logger.exception(
+                "Could not delete referral from local database: referral_id=%s", item_id
+            )
+            await query.answer(
+                "قاعدة البيانات مشغولة أو غير متاحة؛ لم يتغير الطلب. أعد المحاولة بعد قليل.",
+                show_alert=True,
+            )
+            return True
         await query.answer(
             "حُذف نهائيًا من سجل البوت فقط؛ لم يُرسل قرار إلى Telegram."
             if deleted
