@@ -338,6 +338,17 @@ class BotIntegrationTests(unittest.TestCase):
 
         self.assertEqual(query.answers, [(("✅ تم تحديث بيانات نظام الدعوات.",), {})])
 
+    def test_referral_admin_accepts_verification_duration(self):
+        from handlers.referrals import handle_referral_admin_input
+
+        context = SimpleNamespace(user_data={"admin_action": "referral_setting:count_hours"})
+        update = SimpleNamespace(effective_user=FakeUser(777), message=FakeMessage("72"))
+        handled = asyncio.run(handle_referral_admin_input(update, context, "72"))
+
+        self.assertTrue(handled)
+        self.assertEqual(database.db_get_referral_settings()["count_hours"], 72)
+        self.assertEqual(context.user_data, {})
+
     def test_referral_channel_notification_retries_after_telegram_failure(self):
         from handlers.referrals import referral_channel_notification_job
 
