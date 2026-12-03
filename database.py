@@ -4820,6 +4820,7 @@ def db_set_referral_settings(
     *,
     enabled: bool | None = None,
     channel_id: int | None = None,
+    count_hours: int | None = None,
     points_required: int | None = None,
     free_duration_days: int | None = None,
     actor_id: int | None = None,
@@ -4828,6 +4829,7 @@ def db_set_referral_settings(
     values = {
         "enabled": int(current["enabled"] if enabled is None else bool(enabled)),
         "channel_id": current["channel_id"] if channel_id is None else int(channel_id),
+        "count_hours": int(current["count_hours"] if count_hours is None else count_hours),
         "points_required": int(
             current["points_required"] if points_required is None else points_required
         ),
@@ -4836,7 +4838,8 @@ def db_set_referral_settings(
         ),
     }
     if (
-        not 1 <= values["points_required"] <= 100000
+        not 1 <= values["count_hours"] <= 720
+        or not 1 <= values["points_required"] <= 100000
         or not 1 <= values["free_duration_days"] <= 3650
     ):
         raise ValueError("إعدادات الإحالات خارج النطاق الآمن")
@@ -4844,7 +4847,7 @@ def db_set_referral_settings(
         conn = get_db()
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(
-            "UPDATE referral_settings SET enabled=?,channel_id=?,points_required=?,free_duration_days=?,updated_at=? WHERE id=1",
+            "UPDATE referral_settings SET enabled=?,channel_id=?,count_hours=?,points_required=?,free_duration_days=?,updated_at=? WHERE id=1",
             (*values.values(), _utc_now()),
         )
         if actor_id is not None:
@@ -5038,6 +5041,50 @@ def db_mark_referral_joined(
             ).rowcount
         conn.commit()
         return bool(changed)
+
+
+def db_approve_referral(referral_id: int, actor_id: int, count_hours: int | None = None) -> bool:
+    """Start the verification window after a channel admin accepts a join request."""
+    with db_lock:
+        conn = get_db()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT status FROM referrals WHERE id=?", (int(referral_id),)
+            ).fetchone()
+            if not row or row["status"] != "join_requested":
+                conn.rollback()
+                return False
+            configured = conn.execute(
+                "SELECT count_hours FROM referral_settings WHERE id=1"
+            ).fetchone()
+            hours = int(count_hours or (configured[0] if configured else 48))
+            if not 1 <= hours <= 720:
+                raise ValueError("مدة التحقق خارج النطاق الآمن")
+            now = datetime.datetime.now(datetime.timezone.utc)
+            expires = (now + datetime.timedelta(hours=hours)).isoformat()
+            conn.execute(
+                "UPDATE referrals SET status='approved_pending',approved_at=?,count_expires_at=? WHERE id=?",
+                (now.isoformat(), expires, int(referral_id)),
+            )
+            db_record_admin_audit_locked(
+                conn, int(actor_id), "referral_approved", "referral", referral_id
+            )
+            conn.commit()
+            return True
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+
+
+def db_list_due_referrals(now: str | None = None, limit: int = 200) -> list[sqlite3.Row]:
+    now = now or _utc_now()
+    with db_lock:
+        return get_db().execute(
+            "SELECT * FROM referrals WHERE status='approved_pending' AND count_expires_at<=? ORDER BY id LIMIT ?",
+            (now, max(1, min(int(limit), 1000))),
+        ).fetchall()
 
 
 def db_promote_due_referral(referral_id: int, member_present: bool) -> bool:
