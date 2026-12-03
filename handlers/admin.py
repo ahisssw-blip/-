@@ -50,8 +50,11 @@ from database import (
     db_get_referral_settings,
     db_set_referral_settings,
     db_change_referral_channel,
-    db_list_free_subscription_requests,
+    db_count_free_subscription_requests,
     db_list_referrals,
+    db_list_hidden_pending_referrals,
+    db_count_hidden_pending_referrals,
+    db_unhide_pending_referral,
     db_approve_referral,
     db_hide_pending_referral,
     db_record_referral_conflict,
@@ -695,7 +698,7 @@ def _operations_view():
     pending_subscriptions = db_count_subscriptions(status="pending")
     pending_support = db_count_admin_support_notifications()
     pending_offers = db_count_pending_offer_payments()
-    pending_referrals = len(db_list_referrals("join_requested", 500))
+    pending_referrals = db_count_pending_referrals()
     conflicts = db_count_open_referral_conflicts()
     text = (
         "🧭 <b>مركز العمليات</b>\n\n"
@@ -707,16 +710,22 @@ def _operations_view():
         f"⚠️ تعارضات تحتاج مراجعة: <b>{conflicts}</b>\n\n"
         "هذه الشاشة للمتابعة فقط؛ لا تُنفّذ قرارات تلقائية ولا تغيّر السياسات."
     )
-    markup = InlineKeyboardMarkup([
-        [InlineKeyboardButton("📋 المدفوعات المعلقة", callback_data="adm_pending")],
-        [InlineKeyboardButton("👥 الاشتراكات قيد المعالجة", callback_data="adm_sub:list:pending:0")],
-        [InlineKeyboardButton("🧾 مراجعة دفعات العروض", callback_data="offer_admin:home")],
-        [InlineKeyboardButton("📥 إحالات تنتظر القرار", callback_data="adm_ref_join_requests")],
-        [InlineKeyboardButton("⚠️ مراجعة التعارضات", callback_data="adm_ref_conflicts")],
-        [InlineKeyboardButton("🧾 سجل التدقيق", callback_data="adm_audit:0")],
-        [InlineKeyboardButton("🔄 تحديث", callback_data="adm_operations")],
-        [InlineKeyboardButton("🔙 لوحة الإدارة", callback_data="adm_main")],
-    ])
+    markup = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("📋 المدفوعات المعلقة", callback_data="adm_pending")],
+            [
+                InlineKeyboardButton(
+                    "👥 الاشتراكات قيد المعالجة", callback_data="adm_sub:list:pending:0"
+                )
+            ],
+            [InlineKeyboardButton("🧾 مراجعة دفعات العروض", callback_data="offer_admin:home")],
+            [InlineKeyboardButton("📥 إحالات تنتظر القرار", callback_data="adm_ref_join_requests")],
+            [InlineKeyboardButton("⚠️ مراجعة التعارضات", callback_data="adm_ref_conflicts")],
+            [InlineKeyboardButton("🧾 سجل التدقيق", callback_data="adm_audit:0")],
+            [InlineKeyboardButton("🔄 تحديث", callback_data="adm_operations")],
+            [InlineKeyboardButton("🔙 لوحة الإدارة", callback_data="adm_main")],
+        ]
+    )
     return text, markup
 
 
@@ -734,7 +743,9 @@ def _audit_view(offset: int = 0):
             )
     nav = []
     if offset:
-        nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_audit:{max(0, offset - 10)}"))
+        nav.append(
+            InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_audit:{max(0, offset - 10)}")
+        )
     if len(rows) == 10:
         nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"adm_audit:{offset + 10}"))
     markup_rows = [nav] if nav else []
@@ -1477,6 +1488,97 @@ async def restore_previous_admin_view(query, context) -> bool:
     return await _restore_previous_admin_view(query, context)
 
 
+def _referral_join_requests_view(page: int = 0):
+    page_size = 10
+    total = db_count_pending_referrals()
+    referrals = db_list_referrals("join_requested", page_size, page * page_size)
+    pages = max(1, (total + page_size - 1) // page_size)
+    text = f"📥 طلبات الانضمام المعلقة: {total} · الصفحة {page + 1}/{pages}\n\n"
+    if not referrals:
+        text += "لا توجد طلبات معلقة ظاهرة في هذه الصفحة."
+    rows = []
+    for referral in referrals:
+        text += (
+            f"#{int(referral['id'])} — المستخدم <code>{int(referral['referred_user_id'])}</code> "
+            f"عبر <code>{int(referral['referrer_user_id'])}</code>\n"
+        )
+        rows.append(
+            [
+                InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
+                InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
+            ]
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "🗃 إخفاء من القائمة", callback_data=f"adm_ref_join_hide:{int(referral['id'])}"
+                )
+            ]
+        )
+    nav = []
+    if page > 0:
+        nav.append(
+            InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_ref_join_requests:{page - 1}")
+        )
+    if page + 1 < pages:
+        nav.append(
+            InlineKeyboardButton("التالي ➡️", callback_data=f"adm_ref_join_requests:{page + 1}")
+        )
+    if nav:
+        rows.append(nav)
+    if total:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "✅ معالجة الطلبات المعلقة دفعةً", callback_data="adm_ref_join_bulk_confirm"
+                )
+            ]
+        )
+    if db_count_hidden_pending_referrals():
+        rows.append(
+            [InlineKeyboardButton("🗃 أرشيف الطلبات المخفية", callback_data="adm_ref_join_hidden:0")]
+        )
+    rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
+    return text, InlineKeyboardMarkup(rows)
+
+
+def _hidden_referral_requests_view(page: int = 0):
+    page_size = 10
+    total = db_count_hidden_pending_referrals()
+    items = db_list_hidden_pending_referrals(page_size, page * page_size)
+    pages = max(1, (total + page_size - 1) // page_size)
+    text = f"🗃 طلبات مخفية محليًا وما زالت معلقة: {total} · الصفحة {page + 1}/{pages}\n\n"
+    rows = []
+    for item in items:
+        text += (
+            f"#{int(item['id'])} — المستخدم <code>{int(item['referred_user_id'])}</code> "
+            f"عبر <code>{int(item['referrer_user_id'])}</code>\n"
+            f"سبب الإخفاء: {escape(str(item['hidden_reason'] or '—'))}\n"
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "↩️ إعادته للمراجعة", callback_data=f"adm_ref_join_restore:{int(item['id'])}"
+                )
+            ]
+        )
+    if not items:
+        text += "الأرشيف فارغ."
+    nav = []
+    if page > 0:
+        nav.append(
+            InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_ref_join_hidden:{page - 1}")
+        )
+    if page + 1 < pages:
+        nav.append(
+            InlineKeyboardButton("التالي ➡️", callback_data=f"adm_ref_join_hidden:{page + 1}")
+        )
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton("🔙 الطلبات المعلقة", callback_data="adm_ref_join_requests")])
+    return text, InlineKeyboardMarkup(rows)
+
+
 async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data
@@ -1516,39 +1618,69 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 )
         await query.edit_message_text(
             text,
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("🔄 تحديث", callback_data="adm_ref_conflicts")],
-                [InlineKeyboardButton("🔙 مركز العمليات", callback_data="adm_operations")],
-            ]),
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton("🔄 تحديث", callback_data="adm_ref_conflicts")],
+                    [InlineKeyboardButton("🔙 مركز العمليات", callback_data="adm_operations")],
+                ]
+            ),
             parse_mode=ParseMode.HTML,
         )
         return
     if data == "adm_referrals":
         settings = db_get_referral_settings()
-        pending = db_list_free_subscription_requests("pending", 20)
-        pending_joins = db_list_referrals("join_requested", 50)
+        pending_free_total = db_count_free_subscription_requests("pending")
+        pending_join_total = db_count_pending_referrals()
         channel = settings.get("channel_id") or "غير محددة"
         text = (
             "🎁 إدارة نظام الدعوات\n\n"
             f"الحالة: {'مفعّل' if settings['enabled'] else 'معطّل'}\n"
             f"القناة: {channel}\nالمدة قبل الاحتساب: {settings['count_hours']} ساعة\n"
             f"النقاط المطلوبة: {settings['points_required']}\nمدة الاشتراك: {settings['free_duration_days']} يوم\n"
-            f"طلبات الانضمام المعلقة: {len(pending_joins)}\n"
-            f"طلبات الاشتراك المعلقة: {len(pending)}\n\n"
+            f"طلبات الانضمام المعلقة: {pending_join_total}\n"
+            f"طلبات الاشتراك المعلقة: {pending_free_total}\n\n"
             "لا تُمنح الاشتراكات دون موافقة صريحة من الأدمن."
         )
         markup = InlineKeyboardMarkup(
             [
-                [InlineKeyboardButton(
-                    "⏸ تعطيل النظام" if settings["enabled"] else "▶️ تفعيل النظام",
-                    callback_data="adm_ref_toggle",
-                )],
+                [
+                    InlineKeyboardButton(
+                        "⏸ تعطيل النظام" if settings["enabled"] else "▶️ تفعيل النظام",
+                        callback_data="adm_ref_toggle",
+                    )
+                ],
                 [InlineKeyboardButton("📡 اختيار قناة الدعوات", callback_data="adm_ref_channels")],
-                [InlineKeyboardButton("📥 طلبات الانضمام الجديدة", callback_data="adm_ref_join_requests")],
-                [InlineKeyboardButton("🏆 سجل المروجين وترتيبهم", callback_data="adm_ref_leaderboard:0")],
-                [InlineKeyboardButton("⏱ تعديل مدة التحقق", callback_data="adm_ref_setting:count_hours")],
-                [InlineKeyboardButton("🎯 تعديل النقاط المطلوبة", callback_data="adm_ref_setting:points_required")],
-                [InlineKeyboardButton("📅 تعديل مدة الاشتراك", callback_data="adm_ref_setting:free_duration_days")],
+                [
+                    InlineKeyboardButton(
+                        "📥 طلبات الانضمام الجديدة", callback_data="adm_ref_join_requests"
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        f"🗃 أرشيف الطلبات المخفية ({db_count_hidden_pending_referrals()})",
+                        callback_data="adm_ref_join_hidden:0",
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "🏆 سجل المروجين وترتيبهم", callback_data="adm_ref_leaderboard:0"
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "⏱ تعديل مدة التحقق", callback_data="adm_ref_setting:count_hours"
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "🎯 تعديل النقاط المطلوبة", callback_data="adm_ref_setting:points_required"
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "📅 تعديل مدة الاشتراك", callback_data="adm_ref_setting:free_duration_days"
+                    )
+                ],
                 [InlineKeyboardButton("🔄 تحديث", callback_data="adm_referrals")],
                 [InlineKeyboardButton("🔙 لوحة الإدارة", callback_data="adm_main")],
             ]
@@ -1561,35 +1693,13 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 raise
             logger.info("Referral admin view was already up to date")
         return
-    if data == "adm_ref_join_requests":
-        referrals = db_list_referrals("join_requested", 25)
-        total_pending = db_count_pending_referrals()
-        text = f"📥 طلبات الانضمام الجديدة ({total_pending})\n\n"
-        if not referrals:
-            text += "لا توجد طلبات معلقة حاليًا."
-        rows = []
-        for referral in referrals:
-            text += (
-                f"#{int(referral['id'])} — المستخدم <code>{int(referral['referred_user_id'])}</code> "
-                f"عبر <code>{int(referral['referrer_user_id'])}</code>\n"
-            )
-            rows.append([
-                InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
-                InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
-            ])
-            rows.append([InlineKeyboardButton(
-                "🗃 إخفاء الطلب القديم من القائمة",
-                callback_data=f"adm_ref_join_hide:{int(referral['id'])}",
-            )])
-        if total_pending:
-            rows.append([InlineKeyboardButton(
-                "✅ قبول الطلبات القديمة وإخفاء غير القابل للحسم",
-                callback_data="adm_ref_join_bulk_confirm",
-            )])
-        rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
-        await query.edit_message_text(
-            text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML
-        )
+    if data == "adm_ref_join_requests" or data.startswith("adm_ref_join_requests:"):
+        try:
+            page = max(0, int(data.split(":", 1)[1])) if ":" in data else 0
+        except ValueError:
+            page = 0
+        text, markup = _referral_join_requests_view(page)
+        await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
         return
     if data.startswith("adm_ref_join_hide:"):
         try:
@@ -1602,35 +1712,34 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         )
         await query.answer(
             "أُخفي من قائمة الإدارة فقط؛ لم يتغير طلب Telegram."
-            if hidden else "الطلب حُسم أو أُخفي سابقًا.",
+            if hidden
+            else "الطلب حُسم أو أُخفي سابقًا.",
             show_alert=True,
         )
-        referrals = db_list_referrals("join_requested", 25)
-        total_pending = db_count_pending_referrals()
-        text = f"📥 طلبات الانضمام الجديدة ({total_pending})\n\n"
-        rows = []
-        for referral in referrals:
-            text += (
-                f"#{int(referral['id'])} — المستخدم <code>{int(referral['referred_user_id'])}</code> "
-                f"عبر <code>{int(referral['referrer_user_id'])}</code>\n"
-            )
-            rows.append([
-                InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
-                InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
-            ])
-            rows.append([InlineKeyboardButton(
-                "🗃 إخفاء الطلب القديم من القائمة",
-                callback_data=f"adm_ref_join_hide:{int(referral['id'])}",
-            )])
-        if not referrals:
-            text += "لا توجد طلبات معلقة ظاهرة."
-        if total_pending:
-            rows.append([InlineKeyboardButton(
-                "✅ قبول الطلبات القديمة وإخفاء غير القابل للحسم",
-                callback_data="adm_ref_join_bulk_confirm",
-            )])
-        rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
-        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML)
+        text, markup = _referral_join_requests_view()
+        await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
+        return
+    if data.startswith("adm_ref_join_hidden:"):
+        try:
+            page = max(0, int(data.rsplit(":", 1)[1]))
+        except ValueError:
+            page = 0
+        text, markup = _hidden_referral_requests_view(page)
+        await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
+        return
+    if data.startswith("adm_ref_join_restore:"):
+        try:
+            referral_id = int(data.rsplit(":", 1)[1])
+        except ValueError:
+            await query.answer("معرّف الطلب غير صالح.", show_alert=True)
+            return
+        restored = db_unhide_pending_referral(referral_id, update.effective_user.id)
+        await query.answer(
+            "أُعيد الطلب إلى قائمة المراجعة." if restored else "الطلب حُسم أو استُعيد سابقًا.",
+            show_alert=True,
+        )
+        text, markup = _hidden_referral_requests_view()
+        await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
         return
     if data == "adm_ref_join_bulk_confirm":
         total = db_count_pending_referrals()
@@ -1638,14 +1747,23 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             f"⚠️ تأكيد قبول جميع طلبات الانضمام المعلقة؟\n\nالعدد الحالي: {total}\n"
             "سيحاول البوت قبول كل طلب على حدة. ما لا يمكن تأكيده سيُسجّل للمراجعة ويُخفى من قائمة المعلّق؛ "
             "والطلبات التي حُسمت مسبقًا سيتم تجاوزها.",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("تأكيد القبول", callback_data="adm_ref_join_bulk_execute")],
-                [InlineKeyboardButton("إلغاء", callback_data="adm_ref_join_requests")],
-            ]),
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(
+                            "تأكيد القبول", callback_data="adm_ref_join_bulk_execute"
+                        )
+                    ],
+                    [InlineKeyboardButton("إلغاء", callback_data="adm_ref_join_requests")],
+                ]
+            ),
         )
         return
     if data == "adm_ref_join_bulk_execute":
-        referrals = db_list_referrals("join_requested", 10000)
+        await query.answer("بدأت معالجة دفعة من الطلبات؛ يمكنك متابعة التقدم في هذه الشاشة.")
+        batch_size = 25
+        total_before = db_count_pending_referrals()
+        referrals = db_list_referrals("join_requested", batch_size)
         succeeded = hidden_for_review = skipped = failed = 0
 
         def archive_for_review(referral_id, telegram_result, local_result, detail):
@@ -1654,8 +1772,12 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             )
             if hidden:
                 db_record_referral_conflict(
-                    referral_id, "approve", telegram_result, local_result,
-                    str(detail)[:500], update.effective_user.id,
+                    referral_id,
+                    "approve",
+                    telegram_result,
+                    local_result,
+                    str(detail)[:500],
+                    update.effective_user.id,
                 )
             return hidden
 
@@ -1676,7 +1798,9 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                     )
                 except Exception:
                     failed += 1
-                    logger.exception("Could not archive bulk approval failure: referral_id=%s", referral_id)
+                    logger.exception(
+                        "Could not archive bulk approval failure: referral_id=%s", referral_id
+                    )
                     continue
                 if not hidden:
                     skipped += 1
@@ -1684,7 +1808,9 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 hidden_for_review += 1
                 logger.warning(
                     "Bulk referral approval failed; referral_id=%s error_type=%s error=%s",
-                    referral_id, type(exc).__name__, str(exc),
+                    referral_id,
+                    type(exc).__name__,
+                    str(exc),
                 )
                 continue
             try:
@@ -1699,13 +1825,17 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                     )
                 except Exception:
                     failed += 1
-                    logger.exception("Could not archive local persistence failure: referral_id=%s", referral_id)
+                    logger.exception(
+                        "Could not archive local persistence failure: referral_id=%s", referral_id
+                    )
                     continue
                 if hidden:
                     hidden_for_review += 1
                 else:
                     skipped += 1
-                logger.exception("Telegram approved referral but DB update failed: referral_id=%s", referral_id)
+                logger.exception(
+                    "Telegram approved referral but DB update failed: referral_id=%s", referral_id
+                )
                 continue
             if changed:
                 succeeded += 1
@@ -1723,17 +1853,36 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                         skipped += 1
                 except Exception:
                     failed += 1
-                    logger.exception("Could not archive unpersisted approval: referral_id=%s", referral_id)
+                    logger.exception(
+                        "Could not archive unpersisted approval: referral_id=%s", referral_id
+                    )
         remaining = db_count_pending_referrals()
         await query.edit_message_text(
-            f"اكتملت محاولة المعالجة المتسلسلة.\n✅ نُفذ وحُفظ: {succeeded}\n"
+            f"انتهت هذه الدفعة ({min(batch_size, total_before)} طلبًا كحد أقصى).\n✅ نُفذ وحُفظ: {succeeded}\n"
             f"🗃 أُخفي للمراجعة: {hidden_for_review}\n⏭ حُسم مسبقًا أو أُخفي: {skipped}\n"
             f"⚠️ تعذر تسجيله/أرشفته: {failed}\n"
             f"المتبقي: {remaining}",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("📥 مراجعة المتبقي", callback_data="adm_ref_join_requests")],
-                [InlineKeyboardButton("🔙 إدارة الدعوات", callback_data="adm_referrals")],
-            ]),
+            reply_markup=InlineKeyboardMarkup(
+                (
+                    [
+                        [
+                            InlineKeyboardButton(
+                                "▶️ متابعة الدفعة التالية", callback_data="adm_ref_join_bulk_execute"
+                            )
+                        ]
+                    ]
+                    if remaining
+                    else []
+                )
+                + [
+                    [
+                        InlineKeyboardButton(
+                            "📥 مراجعة المتبقي", callback_data="adm_ref_join_requests"
+                        )
+                    ],
+                    [InlineKeyboardButton("🔙 إدارة الدعوات", callback_data="adm_referrals")],
+                ]
+            ),
         )
         return
     if data.startswith("adm_ref_leaderboard:"):
@@ -1754,21 +1903,35 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             )
         nav = []
         if page:
-            nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_ref_leaderboard:{page - 1}"))
+            nav.append(
+                InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_ref_leaderboard:{page - 1}")
+            )
         if len(items) == 10:
-            nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"adm_ref_leaderboard:{page + 1}"))
+            nav.append(
+                InlineKeyboardButton("التالي ➡️", callback_data=f"adm_ref_leaderboard:{page + 1}")
+            )
         rows = [nav] if nav else []
         rows.append([InlineKeyboardButton("🔙 إدارة الدعوات", callback_data="adm_referrals")])
-        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML)
+        await query.edit_message_text(
+            text, reply_markup=InlineKeyboardMarkup(rows), parse_mode=ParseMode.HTML
+        )
         return
     if data == "adm_ref_toggle":
         settings = db_get_referral_settings()
-        db_set_referral_settings(enabled=not bool(settings["enabled"]), actor_id=update.effective_user.id)
+        db_set_referral_settings(
+            enabled=not bool(settings["enabled"]), actor_id=update.effective_user.id
+        )
         await query.answer("تم تحديث حالة نظام الدعوات.")
         await query.edit_message_text(
             "تم تحديث الإعدادات.",
             reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("🎁 العودة إلى إدارة الدعوات", callback_data="adm_referrals")]]
+                [
+                    [
+                        InlineKeyboardButton(
+                            "🎁 العودة إلى إدارة الدعوات", callback_data="adm_referrals"
+                        )
+                    ]
+                ]
             ),
         )
         return
@@ -1777,10 +1940,14 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         rows = []
         for channel in channels:
             title = str(channel.get("title") or channel.get("chat_id"))[:40]
-            rows.append([InlineKeyboardButton(
-                f"{title} ({channel['chat_id']})",
-                callback_data=f"adm_ref_channel:{int(channel['chat_id'])}",
-            )])
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        f"{title} ({channel['chat_id']})",
+                        callback_data=f"adm_ref_channel:{int(channel['chat_id'])}",
+                    )
+                ]
+            )
         if not rows:
             text = "لا توجد قنوات مسجلة. اربط القناة أولًا من قسم القنوات."
         else:
@@ -1806,7 +1973,13 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             "تم حفظ قناة الدعوات دون حذف الإحالات السابقة.\n"
             f"سيتم إشعار {change['affected_users']} مستخدمًا مرتبطًا بالنظام مرة واحدة.",
             reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("🎁 العودة إلى إدارة الدعوات", callback_data="adm_referrals")]]
+                [
+                    [
+                        InlineKeyboardButton(
+                            "🎁 العودة إلى إدارة الدعوات", callback_data="adm_referrals"
+                        )
+                    ]
+                ]
             ),
         )
         return
