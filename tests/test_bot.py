@@ -160,7 +160,7 @@ class BotIntegrationTests(unittest.TestCase):
         settings = database.db_get_referral_settings()
         self.assertEqual(settings["enabled"], 0)
         database.db_set_referral_settings(
-            enabled=True, channel_id=-1001, points_required=2, actor_id=777
+            enabled=True, channel_id=-1001, count_hours=48, points_required=2, actor_id=777
         )
         link = database.db_create_user_invite_link(2001, -1001, "https://t.me/+ref-one")
         self.assertEqual(link["invite_link"], "https://t.me/+ref-one")
@@ -174,7 +174,19 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertFalse(duplicate)
         self.assertEqual(duplicate_row["id"], referral["id"])
         self.assertEqual(database.db_referral_stats(2001)["pending"], 1)
-        self.assertTrue(database.db_mark_referral_joined(3001, -1001, "https://t.me/+ref-one"))
+        self.assertTrue(database.db_approve_referral(referral["id"], 0))
+        self.assertEqual(database.db_referral_stats(2001)["counted"], 0)
+        with database.db_lock:
+            database.get_db().execute(
+                "UPDATE referrals SET count_expires_at=? WHERE id=?",
+                (
+                    (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)).isoformat(),
+                    referral["id"],
+                ),
+            )
+            database.get_db().commit()
+        self.assertEqual(len(database.db_list_due_referrals()), 1)
+        self.assertTrue(database.db_promote_due_referral(referral["id"], True))
         self.assertEqual(database.db_referral_stats(2001)["counted"], 1)
         self.assertTrue(database.db_revoke_referral_if_member_left(referral["id"]))
         self.assertEqual(database.db_referral_stats(2001)["revoked"], 1)
@@ -265,7 +277,7 @@ class BotIntegrationTests(unittest.TestCase):
         query = FakeQuery("ref:explain")
         update = SimpleNamespace(callback_query=query, effective_user=FakeUser(user_id))
         asyncio.run(handle_referral_callback(update, SimpleNamespace()))
-        self.assertIn("تُحتسب الإحالة مباشرة", query.edits[0][0])
+        self.assertIn("فترة تحقق مدتها 48 ساعة", query.edits[0][0])
         self.assertEqual(before, database.db_count_user_referrals(user_id))
         _, markup = referral_view(user_id)
         copy_texts = [
@@ -295,8 +307,8 @@ class BotIntegrationTests(unittest.TestCase):
         row = database.get_db().execute(
             "SELECT status FROM referrals WHERE referred_user_id=?", (3306,)
         ).fetchone()
-        self.assertEqual(row["status"], "counted")
-        self.assertEqual(database.db_referral_stats(2306)["counted"], 1)
+        self.assertEqual(row["status"], "approved_pending")
+        self.assertEqual(database.db_referral_stats(2306)["counted"], 0)
 
     def test_offer_defaults_are_persisted_and_independent_from_payment_settings(self):
         database.db_set_offer_default("title", "عنوان افتراضي")
