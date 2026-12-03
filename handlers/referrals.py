@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 REFERRAL_START_PAYLOAD = "free_referrals"
+_invite_creation_lock = asyncio.Lock()
 
 
 def _admin_referral_card(referral):
@@ -23,12 +24,20 @@ def _admin_referral_card(referral):
         f"القناة: <code>{int(referral['channel_id'])}</code>\n\n"
         "اختر قرار Telegram؛ سيتم عرض الطلب التالي في هذه الرسالة."
     )
-    markup = InlineKeyboardMarkup([[
-        InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
-        InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
-    ], [InlineKeyboardButton(
-        "🗃 إخفاء الطلب القديم من القائمة", callback_data=f"ref:hide:{int(referral['id'])}"
-    )]])
+    markup = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{int(referral['id'])}"),
+                InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
+            ],
+            [
+                InlineKeyboardButton(
+                    "🗃 إخفاء الطلب القديم من القائمة",
+                    callback_data=f"ref:hide:{int(referral['id'])}",
+                )
+            ],
+        ]
+    )
     return text, markup
 
 
@@ -48,8 +57,11 @@ async def _refresh_admin_referral_queue(bot, admin_id: int):
     text, markup = _admin_referral_card(next_items[0])
     try:
         await bot.edit_message_text(
-            chat_id=chat_id, message_id=message_id, text=text,
-            reply_markup=markup, parse_mode="HTML",
+            chat_id=chat_id,
+            message_id=message_id,
+            text=text,
+            reply_markup=markup,
+            parse_mode="HTML",
         )
     except BadRequest as exc:
         if "message is not modified" in str(exc).lower():
@@ -106,20 +118,35 @@ async def _refresh_admin_referral_list_message(query, admin_id: int):
             f"#{referral_id} — المستخدم <code>{int(referral['referred_user_id'])}</code> "
             f"عبر <code>{int(referral['referrer_user_id'])}</code>\n"
         )
-        rows.append([
-            InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{referral_id}"),
-            InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{referral_id}"),
-        ])
-        rows.append([InlineKeyboardButton(
-            "🗃 إخفاء الطلب القديم من القائمة", callback_data=f"adm_ref_join_hide:{referral_id}"
-        )])
+        rows.append(
+            [
+                InlineKeyboardButton("✅ قبول", callback_data=f"ref:approve:{referral_id}"),
+                InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{referral_id}"),
+            ]
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "🗃 إخفاء الطلب القديم من القائمة",
+                    callback_data=f"adm_ref_join_hide:{referral_id}",
+                )
+            ]
+        )
     if not referrals:
         text += "لا توجد طلبات معلقة ظاهرة."
     if total:
-        rows.append([InlineKeyboardButton("✅ قبول كل الطلبات المعلقة", callback_data="adm_ref_join_bulk_confirm")])
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "✅ قبول كل الطلبات المعلقة", callback_data="adm_ref_join_bulk_confirm"
+                )
+            ]
+        )
     rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
     try:
-        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows), parse_mode="HTML")
+        await query.edit_message_text(
+            text, reply_markup=InlineKeyboardMarkup(rows), parse_mode="HTML"
+        )
     except BadRequest as exc:
         if "message is not modified" not in str(exc).lower():
             logger.warning("Could not refresh admin referral list after a decision")
@@ -132,9 +159,17 @@ def _keyboard(
 ):
     rows = []
     if invite:
-        rows.append([InlineKeyboardButton("📋 نسخ رابط الدعوة", copy_text=CopyTextButton(text=invite))])
+        rows.append(
+            [InlineKeyboardButton("📋 نسخ رابط الدعوة", copy_text=CopyTextButton(text=invite))]
+        )
         share_text = f"🎁 انضم إلى القناة عبر رابط الدعوة الخاص بي:\n{invite}"
-        rows.append([InlineKeyboardButton("📤 نسخ بطاقة المشاركة", copy_text=CopyTextButton(text=share_text))])
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "📤 نسخ بطاقة المشاركة", copy_text=CopyTextButton(text=share_text)
+                )
+            ]
+        )
     elif settings.get("enabled") and settings.get("channel_id"):
         rows.append([InlineKeyboardButton("🔗 إنشاء رابط الدعوة", callback_data="ref:create")])
     rows += [
@@ -160,7 +195,7 @@ def referral_view(user_id: int):
         f"المحتسبة: <b>{stats['counted']}</b>\nقيد التحقق: <b>{stats['pending']}</b>\n"
         f"الملغاة: <b>{stats['revoked']}</b>\nالمطلوب: <b>{required}</b>\n"
         f"المتبقي: <b>{max(0, required - stats['available'])}</b>\n\n"
-        "بعد الوصول للرقم المطلوب، اضغط على طلب اشتراك مجاني، ويتم تفعيل الاشتراك بشكل فوري."
+        "بعد الوصول للرقم المطلوب، أرسل طلب الاشتراك المجاني. يبدأ التفعيل بعد مراجعة الإدارة والموافقة على الطلب."
     )
     invite = db.db_get_user_invite_link(user_id, int(settings["channel_id"]))
     if invite:
@@ -189,9 +224,9 @@ def _referral_explanation_view():
         "6. تُلغى الإحالة إذا لم يكتمل الانضمام أو غادر المدعو لاحقًا.\n\n"
         "تغيير قناة الدعوات لا يحذف الإحالات أو النقاط القديمة؛ الروابط الجديدة تخص القناة الحالية."
     )
-    return text, InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔙 العودة إلى الإحالات", callback_data="ref:refresh")]
-    ])
+    return text, InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🔙 العودة إلى الإحالات", callback_data="ref:refresh")]]
+    )
 
 
 def _referral_details_view(user_id: int, page: int = 0):
@@ -266,7 +301,9 @@ async def handle_referral_admin_input(update, context, text: str) -> bool:
             raise ValueError
         db.db_set_referral_settings(**{setting: value}, actor_id=update.effective_user.id)
     except (KeyError, TypeError, ValueError):
-        await update.message.reply_text("القيمة غير صالحة أو خارج النطاق المسموح. أعد المحاولة أو اضغط إلغاء.")
+        await update.message.reply_text(
+            "القيمة غير صالحة أو خارج النطاق المسموح. أعد المحاولة أو اضغط إلغاء."
+        )
         return True
     context.user_data.pop("admin_action", None)
     await update.message.reply_text(
@@ -284,25 +321,44 @@ async def create_invite(update, context):
     if not settings.get("enabled") or not cid:
         await show_referrals(update, context)
         return
-    existing = db.db_get_user_invite_link(update.effective_user.id, int(cid))
-    if existing:
-        await update.callback_query.answer("الرابط موجود لديك بالفعل.")
-        await show_referrals(update, context)
-        return
-    try:
-        created = await context.bot.create_chat_invite_link(
-            chat_id=int(cid), name=f"ref-{update.effective_user.id}", creates_join_request=True
-        )
-        link = getattr(created, "invite_link", "")
-        if not link:
-            raise RuntimeError("Telegram returned no invite link")
-        db.db_create_user_invite_link(update.effective_user.id, int(cid), link)
-    except Exception:
-        logger.exception("Referral invite creation failed for channel_id=%s", cid)
-        await update.callback_query.answer(
-            "تعذر إنشاء الرابط من Telegram. لم يتم حفظ أي رابط.", show_alert=True
-        )
-        return
+    async with _invite_creation_lock:
+        existing = db.db_get_user_invite_link(update.effective_user.id, int(cid))
+        if existing:
+            await update.callback_query.answer("الرابط موجود لديك بالفعل.")
+            await show_referrals(update, context)
+            return
+        created_link = ""
+        try:
+            created = await context.bot.create_chat_invite_link(
+                chat_id=int(cid), name=f"ref-{update.effective_user.id}", creates_join_request=True
+            )
+            created_link = getattr(created, "invite_link", "")
+            if not created_link:
+                raise RuntimeError("Telegram returned no invite link")
+            saved = db.db_create_user_invite_link(update.effective_user.id, int(cid), created_link)
+            if not saved or str(saved["invite_link"]) != created_link:
+                try:
+                    await context.bot.revoke_chat_invite_link(
+                        chat_id=int(cid), invite_link=created_link
+                    )
+                except TelegramError:
+                    logger.exception("Could not revoke an unlinked duplicate referral invite")
+                await update.callback_query.answer("الرابط موجود لديك بالفعل.")
+                await show_referrals(update, context)
+                return
+        except Exception:
+            if created_link:
+                try:
+                    await context.bot.revoke_chat_invite_link(
+                        chat_id=int(cid), invite_link=created_link
+                    )
+                except TelegramError:
+                    logger.exception("Could not revoke referral invite after local save failure")
+            logger.exception("Referral invite creation failed for channel_id=%s", cid)
+            await update.callback_query.answer(
+                "تعذر إنشاء الرابط أو حفظه؛ لم يُعرض رابط غير محفوظ.", show_alert=True
+            )
+            return
     await update.callback_query.answer("✅ تم إنشاء رابط الدعوة وحفظه.")
     await show_referrals(update, context)
 
@@ -413,7 +469,8 @@ async def handle_referral_callback(update, context) -> bool:
         )
         await query.answer(
             "أُخفي من قائمة الإدارة فقط؛ لم يتغير طلب Telegram."
-            if hidden else "الطلب حُسم أو أُخفي سابقًا.",
+            if hidden
+            else "الطلب حُسم أو أُخفي سابقًا.",
             show_alert=True,
         )
         await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
@@ -464,8 +521,13 @@ async def handle_referral_callback(update, context) -> bool:
                     "تعذر حفظ نتيجة القرار محليًا؛ يلزم إجراء يدوي.",
                     update.effective_user.id,
                 )
-                logger.exception("Referral decision persisted only in Telegram: referral_id=%s", item_id)
-                await query.answer("تم تنفيذ القرار في Telegram لكن تعذر حفظه محليًا؛ أُضيف للمراجعة.", show_alert=True)
+                logger.exception(
+                    "Referral decision persisted only in Telegram: referral_id=%s", item_id
+                )
+                await query.answer(
+                    "تم تنفيذ القرار في Telegram لكن تعذر حفظه محليًا؛ أُضيف للمراجعة.",
+                    show_alert=True,
+                )
                 return True
             await query.answer(
                 "تم القرار؛ يجري عرض الطلب التالي." if changed else "حُسم الطلب مسبقًا؛ تم تجاوزه.",
@@ -480,9 +542,11 @@ async def handle_referral_callback(update, context) -> bool:
             # stale button is skipped instead of being reported as an ordinary failure.
             for attempt in range(5):
                 with db.db_lock:
-                    latest = db.get_db().execute(
-                        "SELECT status FROM referrals WHERE id=?", (item_id,)
-                    ).fetchone()
+                    latest = (
+                        db.get_db()
+                        .execute("SELECT status FROM referrals WHERE id=?", (item_id,))
+                        .fetchone()
+                    )
                 if not latest or latest["status"] != "join_requested":
                     break
                 if attempt < 4:
@@ -502,7 +566,9 @@ async def handle_referral_callback(update, context) -> bool:
                 "already participant",
                 "already a member",
             )
-            if isinstance(exc, BadRequest) and any(marker in error_text for marker in stale_indicators):
+            if isinstance(exc, BadRequest) and any(
+                marker in error_text for marker in stale_indicators
+            ):
                 db.db_hide_pending_referral(
                     item_id,
                     update.effective_user.id,
@@ -540,34 +606,28 @@ async def handle_referral_callback(update, context) -> bool:
         approved = parts[1] == "subapprove"
         if db.db_decide_free_subscription_request(item_id, update.effective_user.id, approved):
             if approved:
-                row = next(
-                    (
-                        r
-                        for r in db.db_list_free_subscription_requests("approved")
-                        if int(r["id"]) == item_id
-                    ),
-                    None,
-                )
-                if row:
-                    try:
-                        db.db_extend_subscription(
-                            int(row["user_id"]),
-                            update.effective_user.id,
-                            int(row["duration_days"]),
-                            "اشتراك مجاني بالدعوات",
-                        )
-                    except Exception:
-                        logger.exception("Free subscription grant failed after approved claim")
-                        db.db_revert_free_subscription_request(
-                            item_id,
-                            update.effective_user.id,
-                            "تعذر تفعيل الاشتراك بعد الموافقة، أُعيد الطلب للمراجعة.",
-                        )
-                        await query.answer(
-                            "تعذر تفعيل الاشتراك؛ أُعيد الطلب إلى قائمة المعلّقة.",
-                            show_alert=True,
-                        )
-                        return True
+                row = db.db_get_free_subscription_request(item_id)
+                try:
+                    if not row or row["status"] != "approved":
+                        raise RuntimeError("Approved subscription request was not found by id")
+                    db.db_extend_subscription(
+                        int(row["user_id"]),
+                        update.effective_user.id,
+                        int(row["duration_days"]),
+                        "اشتراك مجاني بالدعوات",
+                    )
+                except Exception:
+                    logger.exception("Free subscription grant failed after approved claim")
+                    db.db_revert_free_subscription_request(
+                        item_id,
+                        update.effective_user.id,
+                        "تعذر تفعيل الاشتراك بعد الموافقة، أُعيد الطلب للمراجعة.",
+                    )
+                    await query.answer(
+                        "تعذر تفعيل الاشتراك؛ أُعيد الطلب إلى قائمة المعلّقة.",
+                        show_alert=True,
+                    )
+                    return True
             await query.edit_message_text(
                 "✅ تمت معالجة طلب الاشتراك." if approved else "❌ تم رفض طلب الاشتراك."
             )
@@ -589,15 +649,26 @@ async def referral_membership_check_job(context):
             )
         except Exception:
             logger.warning("Referral membership check failed without changing state")
-    for row in db.db_list_active_counted_referrals():
+    cursor_key = "referral_membership_cursor"
+    after_id = int(context.application.bot_data.get(cursor_key, 0) or 0)
+    counted_rows = db.db_list_active_counted_referrals(500, after_id)
+    if not counted_rows:
+        after_id = 0
+        counted_rows = db.db_list_active_counted_referrals(500, 0)
+    for row in counted_rows:
         try:
             member = await context.bot.get_chat_member(
                 chat_id=int(row["channel_id"]), user_id=int(row["referred_user_id"])
             )
-            if getattr(member, "status", "") not in {"member", "administrator", "creator"}:
+            is_member = getattr(member, "status", "") in {"member", "administrator", "creator"}
+            is_member = is_member or bool(getattr(member, "is_member", False))
+            if not is_member:
                 db.db_revoke_referral_if_member_left(int(row["id"]))
         except Exception:
             logger.warning("Counted referral membership check failed without changing state")
+        finally:
+            after_id = int(row["id"])
+            context.application.bot_data[cursor_key] = after_id
 
 
 async def referral_channel_notification_job(context):
