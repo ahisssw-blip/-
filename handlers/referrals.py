@@ -32,8 +32,8 @@ def _admin_referral_card(referral):
             ],
             [
                 InlineKeyboardButton(
-                    "🗃 إخفاء الطلب القديم من القائمة",
-                    callback_data=f"ref:hide:{int(referral['id'])}",
+                    "🗑 حذف من سجل البوت",
+                    callback_data=f"ref:delete:{int(referral['id'])}",
                 )
             ],
         ]
@@ -125,12 +125,7 @@ async def _refresh_admin_referral_list_message(query, admin_id: int):
             ]
         )
         rows.append(
-            [
-                InlineKeyboardButton(
-                    "🗃 إخفاء الطلب القديم من القائمة",
-                    callback_data=f"adm_ref_join_hide:{referral_id}",
-                )
-            ]
+            [InlineKeyboardButton("🗑 حذف من سجل البوت", callback_data=f"ref:delete:{referral_id}")]
         )
     if not referrals:
         text += "لا توجد طلبات معلقة ظاهرة."
@@ -463,14 +458,12 @@ async def handle_referral_callback(update, context) -> bool:
     except ValueError:
         await query.answer("طلب غير صالح.", show_alert=True)
         return True
-    if parts[1] == "hide":
-        hidden = db.db_hide_pending_referral(
-            item_id, update.effective_user.id, "أرشفة يدوية من رسالة طابور الإحالات"
-        )
+    if parts[1] == "delete":
+        deleted = db.db_delete_unprocessable_referral(item_id)
         await query.answer(
-            "أُخفي من قائمة الإدارة فقط؛ لم يتغير طلب Telegram."
-            if hidden
-            else "الطلب حُسم أو أُخفي سابقًا.",
+            "حُذف نهائيًا من سجل البوت فقط؛ لم يُرسل قرار إلى Telegram."
+            if deleted
+            else "الطلب لم يعد موجودًا أو حُسم سابقًا.",
             show_alert=True,
         )
         await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
@@ -481,10 +474,7 @@ async def handle_referral_callback(update, context) -> bool:
             row = (
                 db.get_db()
                 .execute(
-                    """SELECT r.* FROM referrals r WHERE r.id=? AND r.status='join_requested'
-                       AND NOT EXISTS (
-                           SELECT 1 FROM referral_admin_hidden_requests h WHERE h.referral_id=r.id
-                       )""",
+                    "SELECT r.* FROM referrals r WHERE r.id=? AND r.status='join_requested'",
                     (item_id,),
                 )
                 .fetchone()
@@ -500,12 +490,10 @@ async def handle_referral_callback(update, context) -> bool:
                 await context.bot.approve_chat_join_request(
                     chat_id=int(row["channel_id"]), user_id=int(row["referred_user_id"])
                 )
-                telegram_result = "approved"
             else:
                 await context.bot.decline_chat_join_request(
                     chat_id=int(row["channel_id"]), user_id=int(row["referred_user_id"])
                 )
-                telegram_result = "rejected"
             try:
                 changed = (
                     db.db_approve_referral(item_id, update.effective_user.id)
@@ -513,19 +501,20 @@ async def handle_referral_callback(update, context) -> bool:
                     else db.db_reject_referral(item_id, update.effective_user.id, "رفض الأدمن")
                 )
             except Exception:
-                db.db_record_referral_conflict(
-                    item_id,
-                    decision,
-                    telegram_result,
-                    "error",
-                    "تعذر حفظ نتيجة القرار محليًا؛ يلزم إجراء يدوي.",
-                    update.effective_user.id,
-                )
                 logger.exception(
                     "Referral decision persisted only in Telegram: referral_id=%s", item_id
                 )
+                removed = False
+                try:
+                    removed = db.db_delete_unprocessable_referral(item_id)
+                except Exception:
+                    logger.exception(
+                        "Could not remove a locally stale referral after Telegram success"
+                    )
                 await query.answer(
-                    "تم تنفيذ القرار في Telegram لكن تعذر حفظه محليًا؛ أُضيف للمراجعة.",
+                    "حُسم الطلب في Telegram؛ أزيل من السجل المحلي."
+                    if removed
+                    else "حُسم الطلب في Telegram لكن تعذر تحديث السجل المحلي؛ أعد التحديث لاحقًا.",
                     show_alert=True,
                 )
                 return True
@@ -569,26 +558,14 @@ async def handle_referral_callback(update, context) -> bool:
             if isinstance(exc, BadRequest) and any(
                 marker in error_text for marker in stale_indicators
             ):
-                db.db_hide_pending_referral(
-                    item_id,
-                    update.effective_user.id,
-                    f"Telegram أفاد أن الطلب غير معلق: {str(exc)[:300]}",
-                )
+                db.db_delete_unprocessable_referral(item_id)
                 await query.answer(
-                    "الطلب لم يعد معلقًا في Telegram؛ أُخفي من قائمة الإدارة.",
+                    "أكّد Telegram أن الطلب حُسم؛ حُذف نهائيًا من سجل البوت.",
                     show_alert=True,
                 )
                 await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
                 await _refresh_admin_referral_list_message(query, update.effective_user.id)
                 return True
-            db.db_record_referral_conflict(
-                item_id,
-                parts[1],
-                "unknown",
-                "unchanged",
-                "تعذر تأكيد نتيجة Telegram؛ لم تُغيّر قاعدة البيانات.",
-                update.effective_user.id,
-            )
             logger.warning(
                 "Telegram join request decision failed; referral_id=%s decision=%s error_type=%s error=%s",
                 item_id,
@@ -597,7 +574,7 @@ async def handle_referral_callback(update, context) -> bool:
                 str(exc),
             )
             await query.answer(
-                "تعذر تأكيد حالة الطلب من Telegram؛ أبقيناه للمراجعة ولم نغيّر قاعدة البيانات.",
+                "تعذر تأكيد القرار (قد يكون انقطاع اتصال)؛ لم نحذف الطلب لأنه قد يبقى معلقًا في Telegram. أعد المحاولة.",
                 show_alert=True,
             )
             await _refresh_admin_referral_queue(context.bot, update.effective_user.id)
