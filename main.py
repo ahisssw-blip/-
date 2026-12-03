@@ -16,7 +16,7 @@ from copy import copy
 from logging.handlers import RotatingFileHandler
 from config import ADMIN_IDS, BASE_DIR, CFG, TOKEN, validate_config
 from database import init_db, close_db
-from telegram import BotCommand, BotCommandScopeChat
+from telegram import BotCommand, BotCommandScopeChat, ReactionTypeEmoji
 from telegram.constants import ParseMode
 from telegram.error import BadRequest, NetworkError, RetryAfter, TelegramError, TimedOut
 from telegram.ext import (
@@ -56,7 +56,7 @@ from utils.anti_spam import (
     spam_warned,
     SPAM_MUTE_SECONDS,
 )
-from database import db_upsert_linked_channel
+from database import db_get_publisher_channels, db_upsert_linked_channel
 from handlers.publisher import build_publisher_conversation, handle_post_reaction
 from handlers.payment import cleanup_expired_payment_links_job
 from handlers.offers import expire_due_offer_claims_job
@@ -363,6 +363,38 @@ async def track_bot_channel(update, context):
     )
 
 
+async def auto_react_to_channel_post(update, context):
+    """Add a heart to new posts in enabled publisher channels without user-facing UI."""
+    post = update.channel_post
+    if post is None:
+        return
+
+    is_enabled_publisher_channel = any(
+        int(channel["chat_id"]) == int(post.chat_id)
+        and bool(channel["enabled"])
+        and bool(channel["can_post"])
+        for channel in db_get_publisher_channels()
+    )
+    if not is_enabled_publisher_channel:
+        return
+
+    try:
+        await context.bot.set_message_reaction(
+            chat_id=post.chat_id,
+            message_id=post.message_id,
+            reaction=[ReactionTypeEmoji(emoji="❤️")],
+        )
+    except TelegramError as error:
+        # Invalid/unsupported posts, missing rights, and transient Telegram errors
+        # should not turn an otherwise healthy update into a global error report.
+        logger.warning(
+            "Automatic channel reaction skipped for chat_id=%s message_id=%s (%s)",
+            post.chat_id,
+            post.message_id,
+            type(error).__name__,
+        )
+
+
 async def cleanup_spam_trackers_job(context):
     cleanup_spam_trackers()
 
@@ -392,6 +424,9 @@ def main():
             track_bot_channel,
             ChatMemberHandler.MY_CHAT_MEMBER,
         )
+    )
+    app.add_handler(
+        MessageHandler(filters.UpdateType.CHANNEL_POST, auto_react_to_channel_post)
     )
     app.add_handler(
         ChatMemberHandler(
@@ -469,6 +504,7 @@ def main():
                 "callback_query",
                 "my_chat_member",
                 "chat_member",
+                "channel_post",
             ],
             drop_pending_updates=False,
         )
