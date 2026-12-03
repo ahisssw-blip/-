@@ -178,7 +178,12 @@ class BotIntegrationTests(unittest.TestCase):
         with database.db_lock:
             database.get_db().execute(
                 "UPDATE referrals SET count_expires_at=? WHERE id=?",
-                ((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)).isoformat(), referral["id"]),
+                (
+                    (
+                        datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)
+                    ).isoformat(),
+                    referral["id"],
+                ),
             )
             database.get_db().commit()
         self.assertEqual(len(database.db_list_due_referrals()), 1)
@@ -196,7 +201,9 @@ class BotIntegrationTests(unittest.TestCase):
             )
         )
         self.assertEqual(database.db_list_referral_channel_notifications(), [])
-        self.assertEqual(database.db_get_user_invite_link(2001, -1001)["invite_link"], "https://t.me/+ref-one")
+        self.assertEqual(
+            database.db_get_user_invite_link(2001, -1001)["invite_link"], "https://t.me/+ref-one"
+        )
         self.assertEqual(database.db_get_referral_settings()["channel_id"], -1002)
 
     def test_referral_refresh_answers_with_success_notice_and_rebuilds_view(self):
@@ -315,9 +322,11 @@ class BotIntegrationTests(unittest.TestCase):
         update = SimpleNamespace(callback_query=query, effective_user=FakeUser(777))
         asyncio.run(handle_referral_callback(update, SimpleNamespace(bot=FailingDecisionBot())))
         with database.db_lock:
-            current = database.get_db().execute(
-                "SELECT status FROM referrals WHERE id=?", (referral["id"],)
-            ).fetchone()
+            current = (
+                database.get_db()
+                .execute("SELECT status FROM referrals WHERE id=?", (referral["id"],))
+                .fetchone()
+            )
         self.assertEqual(current["status"], "join_requested")
         self.assertEqual(database.db_count_open_referral_conflicts(), 1)
 
@@ -331,13 +340,52 @@ class BotIntegrationTests(unittest.TestCase):
         database.init_db()
         database.init_db()
         with database.db_lock:
-            table = database.get_db().execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='referral_decision_conflicts'"
-            ).fetchone()
+            table = (
+                database.get_db()
+                .execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='referral_decision_conflicts'"
+                )
+                .fetchone()
+            )
         self.assertIsNotNone(table)
         self.assertIsNotNone(
-            database.get_db().execute("SELECT id FROM referrals WHERE id=?", (referral["id"],)).fetchone()
+            database.get_db()
+            .execute("SELECT id FROM referrals WHERE id=?", (referral["id"],))
+            .fetchone()
         )
+
+    def test_offer_defaults_are_persisted_and_independent_from_payment_settings(self):
+        database.db_set_offer_default("title", "عنوان افتراضي")
+        database.db_set_offer_default("description", "تفاصيل افتراضية")
+        database.db_set_offer_payment_settings("usdt", "12", "", "BEP-wallet", "TRC-wallet")
+        database.init_db()
+        defaults = database.db_get_offer_defaults()
+        payment = database.db_get_offer_payment_settings("usdt")
+        self.assertEqual(
+            (defaults["title"], defaults["description"]), ("عنوان افتراضي", "تفاصيل افتراضية")
+        )
+        self.assertEqual(
+            (payment["price"], payment["wallet_trc20"], payment["wallet_bep20"]),
+            ("12", "TRC-wallet", "BEP-wallet"),
+        )
+
+    def test_referral_admin_queue_paginates_and_hidden_requests_can_be_restored(self):
+        database.db_create_user_invite_link(2307, -1001, "https://t.me/+queue-page")
+        created = []
+        for referred_id in (3307, 3308, 3309):
+            inserted, referral = database.db_create_referral_join_request(
+                2307, referred_id, -1001, "https://t.me/+queue-page"
+            )
+            self.assertTrue(inserted)
+            created.append(referral)
+        self.assertEqual(database.db_count_pending_referrals(), 3)
+        self.assertEqual(len(database.db_list_referrals("join_requested", 1, 1)), 1)
+        self.assertTrue(database.db_hide_pending_referral(created[0]["id"], 777, "test archive"))
+        self.assertEqual(database.db_count_pending_referrals(), 2)
+        self.assertEqual(database.db_count_hidden_pending_referrals(), 1)
+        self.assertEqual(database.db_list_hidden_pending_referrals(10)[0]["id"], created[0]["id"])
+        self.assertTrue(database.db_unhide_pending_referral(created[0]["id"], 777))
+        self.assertEqual(database.db_count_pending_referrals(), 3)
 
     def test_admin_referrals_ignores_unchanged_message_bad_request(self):
         from handlers.admin import handle_admin_callback
@@ -1336,7 +1384,9 @@ class BotIntegrationTests(unittest.TestCase):
             for row in update.callback_query.edits[0][1]["reply_markup"].inline_keyboard
             for button in row
         ]
-        full_choice = next(button for button in choice_buttons if "adm_pay_accept_full:" in button.callback_data)
+        full_choice = next(
+            button for button in choice_buttons if "adm_pay_accept_full:" in button.callback_data
+        )
         update.callback_query = FakeQuery(full_choice.callback_data)
         asyncio.run(main.handle_callback(update, context))
         self.assertEqual(len(bot.sent), 1)
@@ -1363,7 +1413,9 @@ class BotIntegrationTests(unittest.TestCase):
             for row in update.callback_query.edits[0][1]["reply_markup"].inline_keyboard
             for button in row
         ]
-        partial_choice = next(button for button in buttons if "adm_pay_accept_partial:" in button.callback_data)
+        partial_choice = next(
+            button for button in buttons if "adm_pay_accept_partial:" in button.callback_data
+        )
         update.callback_query = FakeQuery(partial_choice.callback_data)
         asyncio.run(main.handle_callback(update, context))
         self.assertEqual(len(bot.sent), 0)
@@ -1380,10 +1432,14 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(payment_status["paid_amount"], "10")
         self.assertEqual(payment_status["remaining_amount"], "5")
 
-        user_update = SimpleNamespace(effective_user=user, callback_query=FakeQuery("subscription_status"))
+        user_update = SimpleNamespace(
+            effective_user=user, callback_query=FakeQuery("subscription_status")
+        )
         asyncio.run(main.handle_callback(user_update, SimpleNamespace(user_data={}, bot=bot)))
         self.assertIn("قيد المعالجة", user_update.callback_query.edits[0][0])
-        pending_button = user_update.callback_query.edits[0][1]["reply_markup"].inline_keyboard[0][0]
+        pending_button = user_update.callback_query.edits[0][1]["reply_markup"].inline_keyboard[0][
+            0
+        ]
         self.assertEqual(pending_button.callback_data, "subscription_pending")
         user_update.callback_query = FakeQuery("subscription_pending")
         asyncio.run(main.handle_callback(user_update, SimpleNamespace(user_data={}, bot=bot)))
@@ -1857,10 +1913,16 @@ class SubscriptionFeatureTests(unittest.TestCase):
         status = database.db_get_subscription_status(4242)
         self.assertEqual(status["status"], "none")
         self.assertEqual(status["payment_status"]["remaining_amount"], "5")
-        audit = database.get_db().execute(
-            "SELECT action,actor_id FROM admin_audit_log WHERE target_id='4242' ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        self.assertEqual((audit["action"], audit["actor_id"]), ("subscription_payment_status_updated", 777))
+        audit = (
+            database.get_db()
+            .execute(
+                "SELECT action,actor_id FROM admin_audit_log WHERE target_id='4242' ORDER BY id DESC LIMIT 1"
+            )
+            .fetchone()
+        )
+        self.assertEqual(
+            (audit["action"], audit["actor_id"]), ("subscription_payment_status_updated", 777)
+        )
 
     def test_extend_revoke_and_reactivate_subscription(self):
         extended = database.db_extend_subscription(4242, 777, 30)
