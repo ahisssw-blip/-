@@ -1905,6 +1905,21 @@ class SettingsValidationTests(unittest.TestCase):
         self.assertIn("RuntimeError", alert)
         self.assertNotIn("secret-token-must-not-leak", alert)
 
+    def test_global_error_handler_reports_safe_sqlite_diagnostic(self):
+        try:
+            sqlite3.connect(":memory:").execute("SELECT * FROM private_user_data")
+        except sqlite3.OperationalError as error:
+            bot = FakeBot()
+            context = SimpleNamespace(error=error, bot=bot)
+
+        asyncio.run(main.global_error_handler(SimpleNamespace(), context))
+
+        alert = bot.sent[0][1]["text"]
+        self.assertIn("schema_mismatch", alert)
+        self.assertIn("SQLITE_ERROR", alert)
+        self.assertNotIn("no such table", alert)
+        self.assertNotIn("private_user_data", alert)
+
     def test_expired_callback_error_does_not_send_admin_alert(self):
         from telegram.error import BadRequest
 
