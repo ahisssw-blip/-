@@ -5095,26 +5095,31 @@ def db_create_referral_join_request(
 def db_approve_referral(referral_id: int, actor_id: int, count_hours: int | None = None) -> bool:
     with db_lock:
         conn = get_db()
-        conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT * FROM referrals WHERE id=?", (int(referral_id),)).fetchone()
-        if not row or row["status"] != "join_requested":
-            conn.rollback()
-            return False
-        configured_hours = conn.execute(
-            "SELECT count_hours FROM referral_settings WHERE id=1"
-        ).fetchone()
-        hours = int(count_hours or (configured_hours[0] if configured_hours else 48))
-        now = datetime.datetime.now(datetime.timezone.utc)
-        expires = (now + datetime.timedelta(hours=hours)).isoformat()
-        conn.execute(
-            "UPDATE referrals SET status='approved_pending',approved_at=?,count_expires_at=? WHERE id=?",
-            (now.isoformat(), expires, int(referral_id)),
-        )
-        db_record_admin_audit_locked(
-            conn, int(actor_id), "referral_approved", "referral", referral_id
-        )
-        conn.commit()
-        return True
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM referrals WHERE id=?", (int(referral_id),)).fetchone()
+            if not row or row["status"] != "join_requested":
+                conn.rollback()
+                return False
+            configured_hours = conn.execute(
+                "SELECT count_hours FROM referral_settings WHERE id=1"
+            ).fetchone()
+            hours = int(count_hours or (configured_hours[0] if configured_hours else 48))
+            now = datetime.datetime.now(datetime.timezone.utc)
+            expires = (now + datetime.timedelta(hours=hours)).isoformat()
+            conn.execute(
+                "UPDATE referrals SET status='approved_pending',approved_at=?,count_expires_at=? WHERE id=?",
+                (now.isoformat(), expires, int(referral_id)),
+            )
+            db_record_admin_audit_locked(
+                conn, int(actor_id), "referral_approved", "referral", referral_id
+            )
+            conn.commit()
+            return True
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
 
 
 def db_reject_referral(referral_id: int, actor_id: int, reason: str = "") -> bool:
@@ -5413,8 +5418,8 @@ def db_delete_unprocessable_referral(referral_id: int) -> bool:
     """Permanently remove a locally pending referral that Telegram confirms is stale."""
     with db_lock:
         conn = get_db()
-        conn.execute("BEGIN IMMEDIATE")
         try:
+            conn.execute("BEGIN IMMEDIATE")
             changed = conn.execute(
                 "DELETE FROM referrals WHERE id=? AND status='join_requested'",
                 (int(referral_id),),
