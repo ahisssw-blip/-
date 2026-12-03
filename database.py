@@ -396,13 +396,6 @@ def init_db() -> None:
                 revoke_reason TEXT NOT NULL DEFAULT '',
                 UNIQUE(referred_user_id, channel_id)
             );
-            CREATE TABLE IF NOT EXISTS referral_admin_hidden_requests (
-                referral_id INTEGER PRIMARY KEY,
-                admin_id INTEGER NOT NULL,
-                hidden_at TEXT NOT NULL,
-                reason TEXT NOT NULL DEFAULT '',
-                FOREIGN KEY (referral_id) REFERENCES referrals(id) ON DELETE CASCADE
-            );
             CREATE INDEX IF NOT EXISTS idx_referrals_status_expiry ON referrals(status, count_expires_at);
             CREATE TABLE IF NOT EXISTS free_subscription_requests (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -843,6 +836,27 @@ def init_db() -> None:
             "ON support_conversation_views(viewer_role, viewer_id, input_mode)"
         )
         _migrate_legacy_support_tickets(conn)
+        legacy_hidden_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='referral_admin_hidden_requests'"
+        ).fetchone()
+        if legacy_hidden_table:
+            # Old hidden requests represent local entries that were deliberately
+            # removed from the admin queue. Purge them and their referral-conflict
+            # rows instead of migrating them into another archive.
+            conn.execute(
+                "DELETE FROM referral_decision_conflicts WHERE referral_id IN "
+                "(SELECT referral_id FROM referral_admin_hidden_requests)"
+            )
+            conn.execute(
+                "DELETE FROM admin_audit_log WHERE action='referral_request_hidden' "
+                "AND target_type='referral' AND target_id IN "
+                "(SELECT CAST(referral_id AS TEXT) FROM referral_admin_hidden_requests)"
+            )
+            conn.execute(
+                "DELETE FROM referrals WHERE status='join_requested' AND id IN "
+                "(SELECT referral_id FROM referral_admin_hidden_requests)"
+            )
+            conn.execute("DROP TABLE referral_admin_hidden_requests")
         conn.commit()
 
 
@@ -5385,18 +5399,6 @@ def db_list_referrals(
     if status not in allowed:
         raise ValueError("Unsupported referral status")
     with db_lock:
-        if status == "join_requested":
-            return (
-                get_db()
-                .execute(
-                    """SELECT r.* FROM referrals r
-                   WHERE r.status=? AND NOT EXISTS (
-                       SELECT 1 FROM referral_admin_hidden_requests h WHERE h.referral_id=r.id
-                   ) ORDER BY r.id LIMIT ? OFFSET ?""",
-                    (status, max(1, min(int(limit), 10000)), max(0, int(offset))),
-                )
-                .fetchall()
-            )
         return (
             get_db()
             .execute(
@@ -5407,77 +5409,26 @@ def db_list_referrals(
         )
 
 
-def db_hide_pending_referral(referral_id: int, admin_id: int, reason: str = "") -> bool:
-    """Hide a stale pending referral from admin queues without changing Telegram state."""
+def db_delete_unprocessable_referral(referral_id: int) -> bool:
+    """Permanently remove a locally pending referral that Telegram confirms is stale."""
     with db_lock:
         conn = get_db()
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            "SELECT id FROM referrals WHERE id=? AND status='join_requested'",
-            (int(referral_id),),
-        ).fetchone()
-        if not row:
+        try:
+            changed = conn.execute(
+                "DELETE FROM referrals WHERE id=? AND status='join_requested'",
+                (int(referral_id),),
+            )
+            if changed.rowcount:
+                conn.execute(
+                    "DELETE FROM referral_decision_conflicts WHERE referral_id=?",
+                    (int(referral_id),),
+                )
+            conn.commit()
+            return bool(changed.rowcount)
+        except Exception:
             conn.rollback()
-            return False
-        conn.execute(
-            """INSERT OR IGNORE INTO referral_admin_hidden_requests
-               (referral_id,admin_id,hidden_at,reason) VALUES(?,?,?,?)""",
-            (int(referral_id), int(admin_id), _utc_now(), str(reason or "")[:500]),
-        )
-        db_record_admin_audit_locked(
-            conn,
-            int(admin_id),
-            "referral_request_hidden",
-            "referral",
-            int(referral_id),
-            {"reason": str(reason or "")[:500]},
-        )
-        conn.commit()
-        return True
-
-
-def db_list_hidden_pending_referrals(limit: int = 25, offset: int = 0) -> list[sqlite3.Row]:
-    with db_lock:
-        return (
-            get_db()
-            .execute(
-                """SELECT r.*,h.admin_id AS hidden_by,h.hidden_at,h.reason AS hidden_reason
-               FROM referral_admin_hidden_requests h JOIN referrals r ON r.id=h.referral_id
-               WHERE r.status='join_requested' ORDER BY h.hidden_at DESC,r.id DESC
-               LIMIT ? OFFSET ?""",
-                (max(1, min(int(limit), 100)), max(0, int(offset))),
-            )
-            .fetchall()
-        )
-
-
-def db_count_hidden_pending_referrals() -> int:
-    with db_lock:
-        return int(
-            get_db()
-            .execute(
-                """SELECT COUNT(*) FROM referral_admin_hidden_requests h
-               JOIN referrals r ON r.id=h.referral_id WHERE r.status='join_requested'"""
-            )
-            .fetchone()[0]
-        )
-
-
-def db_unhide_pending_referral(referral_id: int, admin_id: int) -> bool:
-    with db_lock:
-        conn = get_db()
-        conn.execute("BEGIN IMMEDIATE")
-        changed = conn.execute(
-            """DELETE FROM referral_admin_hidden_requests WHERE referral_id=? AND EXISTS
-               (SELECT 1 FROM referrals WHERE id=? AND status='join_requested')""",
-            (int(referral_id), int(referral_id)),
-        ).rowcount
-        if changed:
-            db_record_admin_audit_locked(
-                conn, int(admin_id), "referral_request_restored", "referral", int(referral_id)
-            )
-        conn.commit()
-        return bool(changed)
+            raise
 
 
 def db_count_referrals(status: str) -> int:
@@ -5556,9 +5507,6 @@ def db_count_pending_referrals() -> int:
     with db_lock:
         return int(
             get_db()
-            .execute(
-                """SELECT COUNT(*) FROM referrals r WHERE r.status='join_requested'
-               AND NOT EXISTS (SELECT 1 FROM referral_admin_hidden_requests h WHERE h.referral_id=r.id)"""
-            )
+            .execute("SELECT COUNT(*) FROM referrals WHERE status='join_requested'")
             .fetchone()[0]
         )
