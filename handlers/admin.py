@@ -1503,6 +1503,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         text = (
             "🎁 إدارة نظام الدعوات\n\n"
             f"الحالة: {'مفعّل' if settings['enabled'] else 'معطّل'}\n"
+            f"مدة التحقق: {settings['count_hours']} ساعة\n"
             f"النقاط المطلوبة: {settings['points_required']}\nمدة الاشتراك: {settings['free_duration_days']} يوم\n"
             f"طلبات الاشتراك المعلقة: {pending_free_total}\n\n"
             "لا تُمنح الاشتراكات دون موافقة صريحة من الأدمن."
@@ -1524,6 +1525,11 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 [
                     InlineKeyboardButton(
                         "🎯 تعديل النقاط المطلوبة", callback_data="adm_ref_setting:points_required"
+                    )
+                ],
+                [
+                    InlineKeyboardButton(
+                        "⏱ تعديل مدة التحقق", callback_data="adm_ref_setting:count_hours"
                     )
                 ],
                 [
@@ -1644,6 +1650,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
     if data.startswith("adm_ref_setting:"):
         setting = data.split(":", 1)[1]
         labels = {
+            "count_hours": "أرسل مدة التحقق بالساعات (1 إلى 720).",
             "points_required": "أرسل عدد النقاط المطلوبة (1 إلى 100000).",
             "free_duration_days": "أرسل مدة الاشتراك المجاني بالأيام (1 إلى 3650).",
         }
