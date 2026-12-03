@@ -330,6 +330,30 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertEqual(current["status"], "join_requested")
         self.assertEqual(database.db_count_open_referral_conflicts(), 0)
 
+    def test_referral_approval_rolls_back_transaction_on_database_error(self):
+        database.db_create_user_invite_link(2308, -1001, "https://t.me/+rollback-ref")
+        inserted, referral = database.db_create_referral_join_request(
+            2308, 3308, -1001, "https://t.me/+rollback-ref"
+        )
+        self.assertTrue(inserted)
+
+        with patch.object(
+            database,
+            "db_record_admin_audit_locked",
+            side_effect=sqlite3.OperationalError("simulated write failure"),
+        ):
+            with self.assertRaises(sqlite3.OperationalError):
+                database.db_approve_referral(referral["id"], 777)
+
+        with database.db_lock:
+            conn = database.get_db()
+            self.assertFalse(conn.in_transaction)
+            status = conn.execute(
+                "SELECT status FROM referrals WHERE id=?", (referral["id"],)
+            ).fetchone()["status"]
+        self.assertEqual(status, "join_requested")
+        self.assertTrue(database.db_delete_unprocessable_referral(referral["id"]))
+
     def test_referral_confirmed_stale_telegram_error_deletes_pending_row(self):
         from handlers.referrals import handle_referral_callback
 
@@ -934,6 +958,19 @@ class BotIntegrationTests(unittest.TestCase):
         self.assertIn("انتهت صلاحية هذا العرض", bot.sent[0][1]["text"])
         saved = database.db_get_offer_claim(claim["id"], 1225)
         self.assertEqual(saved["view_message_id"], 7001)
+
+    def test_offer_expiration_job_defers_on_transient_sqlite_lock(self):
+        from handlers.offers import expire_due_offer_claims_job
+
+        bot = FakeBot()
+        context = SimpleNamespace(bot=bot)
+        with patch.object(
+            database,
+            "db_expire_due_offer_claims",
+            side_effect=sqlite3.OperationalError("database is locked"),
+        ):
+            asyncio.run(expire_due_offer_claims_job(context))
+        self.assertEqual(bot.sent, [])
 
     def test_missing_expired_offer_card_is_ignored_and_notice_is_sent_once(self):
         from telegram.error import BadRequest
