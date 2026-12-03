@@ -32,10 +32,12 @@ from database import (
     db_get_offer_claim,
     db_get_offer_payment,
     db_get_offer_payment_settings,
+    db_get_offer_defaults,
     db_list_offer_payments,
     db_list_offers,
     db_set_offer_claim_view,
     db_set_offer_payment_settings,
+    db_set_offer_default,
     db_set_offer_payment_enabled,
     db_set_offer_public_visa_url,
     db_set_offer_status,
@@ -247,7 +249,9 @@ def _claim_payment_snapshot(claim: dict) -> dict[str, dict[str, str]]:
         if not current.get("enabled") or not _method_ready(method, current):
             continue
         settings = dict(saved.get(method, current))
-        if method == "visa":
+        # New offer snapshots freeze the public Visa URL. Legacy offers without
+        # that field retain the historical dynamic-URL behavior.
+        if method == "visa" and "public_visa_url" not in settings:
             settings["public_visa_url"] = str(current.get("public_visa_url") or "")
         active[method] = settings
     return active
@@ -1251,9 +1255,10 @@ def _offer_admin_home() -> tuple[str, InlineKeyboardMarkup]:
         [
             [InlineKeyboardButton("➕ إنشاء رابط عرض", callback_data="offer_admin:create")],
             [InlineKeyboardButton("📋 العروض والسجلات", callback_data="offer_admin:list:0")],
+            [InlineKeyboardButton("⚙️ إعداد وسائل الدفع", callback_data="offer_admin:settings")],
             [
                 InlineKeyboardButton(
-                    "⚙️ إعداد وسائل دفع العروض", callback_data="offer_admin:settings"
+                    "📝 عنوان وتفاصيل العرض الافتراضية", callback_data="offer_admin:defaults"
                 )
             ],
             [InlineKeyboardButton("🔙 رجوع", callback_data="offer_admin:admin_home")],
@@ -1265,9 +1270,9 @@ def _offer_admin_home() -> tuple[str, InlineKeyboardMarkup]:
 def _settings_menu() -> tuple[str, InlineKeyboardMarkup]:
     rows = []
     lines = [
-        "⚙️ <b>إعدادات الدفع المركزية للعروض</b>",
-        "فعّل الطرق المتاحة هنا؛ يسري تفعيلها على العروض الحالية والجديدة دون اختيارها كل مرة.",
-        "يحتفظ كل عرض بأسعاره وبيانات الدفع التي أُعدت له، ورابط Visa العام قابل للتغيير.",
+        "⚙️ <b>إعدادات الدفع للعروض</b>",
+        "عدّل السعر وبيانات الاستلام كلًّا على حدة. يظل التفعيل المركزي ساريًا على طرق الدفع.",
+        "تُنسخ الإعدادات إلى العروض الجديدة؛ بيانات العروض السابقة لا تتغير.",
         "",
     ]
     for method, label in METHOD_LABELS.items():
@@ -1284,11 +1289,17 @@ def _settings_menu() -> tuple[str, InlineKeyboardMarkup]:
                 InlineKeyboardButton(
                     f"{toggle_label} · {label}", callback_data=f"offer_admin:toggle_active:{method}"
                 ),
-                InlineKeyboardButton(
-                    "إعداد السعر/البيانات", callback_data=f"offer_admin:setting:{method}"
-                ),
+                InlineKeyboardButton("💲 السعر", callback_data=f"offer_admin:price:{method}"),
             ]
         )
+        if method != "visa":
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        "🏦 بيانات الاستلام", callback_data=f"offer_admin:destination:{method}"
+                    )
+                ]
+            )
         if method == "visa":
             rows.append(
                 [
@@ -1304,6 +1315,32 @@ def _settings_menu() -> tuple[str, InlineKeyboardMarkup]:
         ]
     )
     return "\n".join(lines), InlineKeyboardMarkup(rows)
+
+
+def _defaults_menu() -> tuple[str, InlineKeyboardMarkup]:
+    defaults = db_get_offer_defaults()
+    title = html.escape(defaults.get("title") or "غير مضبوط")
+    description = html.escape(defaults.get("description") or "غير مضبوط")
+    text = (
+        "📝 <b>الإعدادات المسبقة للعروض</b>\n\n"
+        f"العنوان: <code>{title}</code>\n\nالتفاصيل: {description}"
+    )
+    keyboard = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "تغيير العنوان الافتراضي", callback_data="offer_admin:default_title"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    "تغيير التفاصيل الافتراضية", callback_data="offer_admin:default_description"
+                )
+            ],
+            [InlineKeyboardButton("🔙 رجوع", callback_data="offer_admin:home")],
+        ]
+    )
+    return text, keyboard
 
 
 def _offer_list(page: int) -> tuple[str, InlineKeyboardMarkup]:
@@ -1489,8 +1526,13 @@ def _payment_admin_card(payment: dict) -> tuple[str, InlineKeyboardMarkup | None
         )
         rows.append(
             [
-                InlineKeyboardButton("🗓 قبول مؤقت — شهر", callback_data=f"offer_admin:approve_temporary:{payment['id']}"),
-                InlineKeyboardButton("⏳ قبول جزئي", callback_data=f"offer_admin:approve_partial:{payment['id']}"),
+                InlineKeyboardButton(
+                    "🗓 قبول مؤقت — شهر",
+                    callback_data=f"offer_admin:approve_temporary:{payment['id']}",
+                ),
+                InlineKeyboardButton(
+                    "⏳ قبول جزئي", callback_data=f"offer_admin:approve_partial:{payment['id']}"
+                ),
             ]
         )
     elif payment["status"] == "awaiting_admin_link":
@@ -1603,6 +1645,27 @@ async def offer_admin_callback(
             await _safe_edit_callback_text(
                 context, query, text, reply_markup=keyboard, parse_mode=ParseMode.HTML
             )
+        elif action == "defaults":
+            text, keyboard = _defaults_menu()
+            await _safe_edit_callback_text(
+                context, query, text, reply_markup=keyboard, parse_mode=ParseMode.HTML
+            )
+        elif action in {"default_title", "default_description"}:
+            field = "title" if action == "default_title" else "description"
+            context.user_data["offer_admin_flow"] = {"kind": "offer_default", "field": field}
+            prompt = (
+                "أرسل العنوان الافتراضي (1–120 حرفًا)."
+                if field == "title"
+                else "أرسل تفاصيل العرض الافتراضية (1–500 حرف)."
+            )
+            await _safe_edit_callback_text(
+                context,
+                query,
+                prompt,
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("إلغاء", callback_data="offer_admin:defaults")]]
+                ),
+            )
         elif action == "toggle_active" and len(parts) == 3:
             method = parts[2]
             if method not in METHOD_LABELS:
@@ -1612,7 +1675,9 @@ async def offer_admin_callback(
             if not currently_enabled and not _method_ready(method, settings):
                 await query.answer("أكمل إعداد السعر وبيانات الدفع أولاً.", show_alert=True)
                 return True
-            db_set_offer_payment_enabled(method, not currently_enabled, actor_id=update.effective_user.id)
+            db_set_offer_payment_enabled(
+                method, not currently_enabled, actor_id=update.effective_user.id
+            )
             text, keyboard = _settings_menu()
             await _safe_edit_callback_text(
                 context, query, text, reply_markup=keyboard, parse_mode=ParseMode.HTML
@@ -1632,14 +1697,29 @@ async def offer_admin_callback(
                 parse_mode=ParseMode.HTML,
                 disable_web_page_preview=True,
             )
-        elif action == "setting" and len(parts) == 3:
+        elif action in {"setting", "price", "destination"} and len(parts) == 3:
             method = parts[2]
             if method not in METHOD_LABELS:
                 return True
             settings = db_get_offer_payment_settings(method)
-            flow = {"kind": "offer_setting", "method": method, "step": "price", "values": settings}
+            if action == "destination":
+                if method == "visa":
+                    await query.answer(
+                        "رابط Visa/Mastercard يُعدّل من الزر المخصص في صفحة الإعدادات.",
+                        show_alert=True,
+                    )
+                    return True
+                step = "payment_code" if method.startswith("sham_") else "wallet_trc20"
+            else:
+                step = "price"
+            flow = {"kind": "offer_setting", "method": method, "step": step, "values": settings}
             context.user_data["offer_admin_flow"] = flow
-            text = f"إعداد {METHOD_LABELS[method]}\n\nالسعر الحالي: {settings.get('price') or 'غير محدد'}\nأرسل السعر رقمياً."
+            if step == "price":
+                text = f"إعداد سعر {METHOD_LABELS[method]}\nالسعر الحالي: {settings.get('price') or 'غير محدد'}\nأرسل السعر رقمياً."
+            elif step == "payment_code":
+                text = f"بيانات الاستلام الحالية: {html.escape(settings.get('payment_code') or 'غير مضبوطة')}\nأرسل بيانات الاستلام الجديدة منفصلة عن السعر."
+            else:
+                text = f"عناوين USDT الحالية:\nTRC20: {html.escape(settings.get('wallet_trc20') or 'غير مضبوط')}\nBEP20: {html.escape(settings.get('wallet_bep20') or 'غير مضبوط')}\n\nأرسل عنوان TRC20 أو — لتجاوزه."
             await _safe_edit_callback_text(
                 context,
                 query,
@@ -1649,11 +1729,22 @@ async def offer_admin_callback(
                 ),
             )
         elif action == "create":
-            context.user_data["offer_admin_flow"] = {"kind": "offer_create", "step": "title"}
+            defaults = db_get_offer_defaults()
+            if not defaults.get("title") or not defaults.get("description"):
+                await query.answer(
+                    "اضبط العنوان والتفاصيل الافتراضيين أولاً من إعدادات العروض.", show_alert=True
+                )
+                return True
+            context.user_data["offer_admin_flow"] = {
+                "kind": "offer_create",
+                "step": "capacity",
+                "title": defaults["title"],
+                "description": defaults.get("description", ""),
+            }
             await _safe_edit_callback_text(
                 context,
                 query,
-                "أرسل عنواناً قصيراً للعرض (حتى 120 حرفاً).\n\nتُحجز حصة لكل مستخدم عند أول فتح ناجح، وتبدأ مدة صلاحيته الشخصية من تلك اللحظة. يبقى الرابط متاحاً حتى اكتمال الحصة أو إيقافه يدوياً.",
+                "أدخل عدد المستخدمين المسموح (1–10000).\n\nالعنوان والتفاصيل وبيانات الدفع ستؤخذ من الإعدادات المسبقة وتُحفظ نسخة منها لهذا العرض. تبدأ مدة كل مستخدم عند فتح الرابط لأول مرة.",
                 reply_markup=InlineKeyboardMarkup(
                     [[InlineKeyboardButton("إلغاء", callback_data="offer_admin:home")]]
                 ),
@@ -1750,16 +1841,32 @@ async def offer_admin_callback(
                     context,
                     query,
                     f"أدخل بيانات القبول الجزئي لطلب العرض #{payment_id} بالصيغة:\nالمبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية\n\nمثال: 10;5;USD;دفعة أولى",
-                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("إلغاء", callback_data=f"offer_admin:payment:{payment_id}")]]),
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "إلغاء", callback_data=f"offer_admin:payment:{payment_id}"
+                                )
+                            ]
+                        ]
+                    ),
                 )
                 return True
-            if not db_decide_offer_payment(payment_id, True, actor_id=update.effective_user.id, acceptance_type=acceptance_type):
+            if not db_decide_offer_payment(
+                payment_id, True, actor_id=update.effective_user.id, acceptance_type=acceptance_type
+            ):
                 await query.answer("هذا الطلب لم يعد معلقاً، ربما عولج سابقاً.", show_alert=True)
                 return True
             updated = db_get_offer_payment(payment_id)
             await _notify_user_offer_decision(context, updated, True)
             card, keyboard = _payment_admin_card(updated)
-            await _safe_edit_callback_text(context, query, card + "\n\n✅ تم تسجيل قرار القبول.", reply_markup=keyboard, parse_mode=ParseMode.HTML)
+            await _safe_edit_callback_text(
+                context,
+                query,
+                card + "\n\n✅ تم تسجيل قرار القبول.",
+                reply_markup=keyboard,
+                parse_mode=ParseMode.HTML,
+            )
         elif action == "reject" and len(parts) == 3:
             payment_id = int(parts[2])
             payment = db_get_offer_payment(payment_id)
@@ -1900,27 +2007,11 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
                 )
                 return True
             flow.update(
-                step="description",
                 duration=duration,
                 payment_snapshot={method: snapshot[method] for method in ready},
                 enabled_methods=ready.copy(),
             )
-            await _edit_admin_prompt(
-                context,
-                flow,
-                "طرق الدفع الفعّالة لهذا العرض: "
-                + ", ".join(METHOD_LABELS[method] for method in ready)
-                + "\n\nأرسل تفاصيل الاشتراك التي ستظهر للمستخدم عند الضغط على «تفاصيل الاشتراك» (حتى 500 حرف)، أو اختر تخطي.",
-                InlineKeyboardMarkup(
-                    [
-                        [
-                            InlineKeyboardButton(
-                                "تخطي التفاصيل", callback_data="offer_admin:skip_details"
-                            )
-                        ]
-                    ]
-                ),
-            )
+            await _finish_offer_creation(context, update.effective_user.id, flow)
             return True
         if step == "description":
             if len(text) > 500:
@@ -1970,6 +2061,30 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
             refresh_settings_snapshot=True,
         )
         return True
+    if kind == "offer_default":
+        field = flow["field"]
+        value = text
+        limit = 120 if field == "title" else 500
+        if not value or len(value) > limit:
+            await _edit_admin_prompt(
+                context,
+                flow,
+                "العنوان مطلوب وبحد أقصى 120 حرفاً."
+                if field == "title"
+                else "التفاصيل طويلة جداً؛ الحد الأقصى 500 حرف.",
+            )
+            return True
+        db_set_offer_default(field, value, actor_id=update.effective_user.id)
+        context.user_data.pop("offer_admin_flow", None)
+        view_text, keyboard = _defaults_menu()
+        await _replace_admin_current_card(
+            context,
+            update.effective_user.id,
+            "✅ تم حفظ الإعداد الافتراضي.\n\n" + view_text,
+            keyboard,
+            ParseMode.HTML,
+        )
+        return True
     if kind == "offer_setting":
         method = flow["method"]
         step = flow["step"]
@@ -1981,27 +2096,27 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
                 )
                 return True
             values["price"] = text
-            if method.startswith("sham_"):
-                flow["step"] = "payment_code"
-                await _edit_admin_prompt(
-                    context,
-                    flow,
-                    "أرسل معلومات الدفع الخاصة بعروض هذه العملة، مثل رقم الحساب/الهاتف. هذه البيانات مستقلة عن البوابة العامة.",
-                )
-                return True
-            if method == "usdt":
-                flow["step"] = "wallet_trc20"
-                await _edit_admin_prompt(
-                    context, flow, "أرسل عنوان محفظة USDT على TRC20، أو أرسل — لتجاوزه."
-                )
-                return True
-            db_set_offer_payment_settings(method, values["price"], actor_id=update.effective_user.id)
+            db_set_offer_payment_settings(
+                method,
+                values["price"],
+                values.get("payment_code", ""),
+                values.get("wallet_bep20", ""),
+                values.get("wallet_trc20", ""),
+                actor_id=update.effective_user.id,
+            )
         elif step == "payment_code":
             if not text or len(text) > 500:
                 await _edit_admin_prompt(context, flow, "معلومات الدفع مطلوبة وبحد أقصى 500 حرف.")
                 return True
             values["payment_code"] = text
-            db_set_offer_payment_settings(method, values.get("price", ""), values["payment_code"], actor_id=update.effective_user.id)
+            db_set_offer_payment_settings(
+                method,
+                values.get("price", ""),
+                values["payment_code"],
+                values.get("wallet_bep20", ""),
+                values.get("wallet_trc20", ""),
+                actor_id=update.effective_user.id,
+            )
         elif step == "wallet_trc20":
             values["wallet_trc20"] = "" if text == "—" else text
             if values["wallet_trc20"] and len(values["wallet_trc20"]) > 250:
@@ -2087,8 +2202,18 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
         return True
     if kind == "offer_partial_acceptance":
         values = [part.strip() for part in text.split(";", 3)]
-        if len(values) < 3 or not values[0] or not values[1] or len(values[0]) > 40 or len(values[1]) > 40:
-            await _edit_admin_prompt(context, flow, "الصيغة غير صحيحة. استخدم: المبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية")
+        if (
+            len(values) < 3
+            or not values[0]
+            or not values[1]
+            or len(values[0]) > 40
+            or len(values[1]) > 40
+        ):
+            await _edit_admin_prompt(
+                context,
+                flow,
+                "الصيغة غير صحيحة. استخدم: المبلغ المدفوع;المبلغ المتبقي;العملة;ملاحظة اختيارية",
+            )
             return True
         note = values[3] if len(values) == 4 else ""
         payment_id = int(flow["payment_id"])
@@ -2103,13 +2228,32 @@ async def offer_admin_text_input(update: Update, context: ContextTypes.DEFAULT_T
             note=note,
         ):
             context.user_data.pop("offer_admin_flow", None)
-            await _replace_admin_current_card(context, update.effective_user.id, "تم اتخاذ قرار بهذا الطلب مسبقاً.", InlineKeyboardMarkup([[InlineKeyboardButton("فتح الطلب", callback_data=f"offer_admin:payment:{payment_id}")]]))
+            await _replace_admin_current_card(
+                context,
+                update.effective_user.id,
+                "تم اتخاذ قرار بهذا الطلب مسبقاً.",
+                InlineKeyboardMarkup(
+                    [
+                        [
+                            InlineKeyboardButton(
+                                "فتح الطلب", callback_data=f"offer_admin:payment:{payment_id}"
+                            )
+                        ]
+                    ]
+                ),
+            )
             return True
         context.user_data.pop("offer_admin_flow", None)
         payment = db_get_offer_payment(payment_id)
         await _notify_user_offer_decision(context, payment, True, acceptance_type="partial")
         card, keyboard = _payment_admin_card(payment)
-        await _replace_admin_current_card(context, update.effective_user.id, card + "\n\n⏳ تم قبول الدفعة جزئيًا ووضع الاشتراك قيد المعالجة.", keyboard, ParseMode.HTML)
+        await _replace_admin_current_card(
+            context,
+            update.effective_user.id,
+            card + "\n\n⏳ تم قبول الدفعة جزئيًا ووضع الاشتراك قيد المعالجة.",
+            keyboard,
+            ParseMode.HTML,
+        )
         return True
     if kind == "offer_reject":
         payment_id = int(flow["payment_id"])
