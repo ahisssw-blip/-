@@ -1894,6 +1894,76 @@ class SettingsValidationTests(unittest.TestCase):
         self.assertEqual(query.answers[0][0][0], "هذا الزر لا يحتوي على إجراء صالح.")
         self.assertTrue(query.answers[0][1]["show_alert"])
 
+    def test_new_post_in_enabled_publisher_channel_gets_heart_immediately(self):
+        from telegram import ReactionTypeEmoji
+
+        class ReactionBot:
+            def __init__(self):
+                self.reactions = []
+
+            async def set_message_reaction(self, **kwargs):
+                self.reactions.append(kwargs)
+                return True
+
+        bot = ReactionBot()
+        update = SimpleNamespace(
+            channel_post=SimpleNamespace(chat_id=-100123, message_id=456)
+        )
+
+        with patch.object(
+            main,
+            "db_get_publisher_channels",
+            return_value=[{"chat_id": -100123, "enabled": 1, "can_post": 1}],
+        ):
+            asyncio.run(main.auto_react_to_channel_post(update, SimpleNamespace(bot=bot)))
+
+        self.assertEqual(len(bot.reactions), 1)
+        self.assertEqual(bot.reactions[0]["chat_id"], -100123)
+        self.assertEqual(bot.reactions[0]["message_id"], 456)
+        self.assertEqual(bot.reactions[0]["reaction"], [ReactionTypeEmoji(emoji="❤️")])
+
+    def test_new_post_in_unlinked_disabled_or_non_posting_channel_is_ignored(self):
+        class ReactionBot:
+            def __init__(self):
+                self.reactions = []
+
+            async def set_message_reaction(self, **kwargs):
+                self.reactions.append(kwargs)
+                return True
+
+        bot = ReactionBot()
+        context = SimpleNamespace(bot=bot)
+        channel_rows = [
+            {"chat_id": -100124, "enabled": 0, "can_post": 1},
+            {"chat_id": -100125, "enabled": 1, "can_post": 0},
+        ]
+        with patch.object(main, "db_get_publisher_channels", return_value=channel_rows):
+            for chat_id in (-100124, -100125, -100126):
+                update = SimpleNamespace(
+                    channel_post=SimpleNamespace(chat_id=chat_id, message_id=789)
+                )
+                asyncio.run(main.auto_react_to_channel_post(update, context))
+
+        self.assertEqual(bot.reactions, [])
+
+    def test_telegram_reaction_failure_is_logged_and_does_not_escape_handler(self):
+        class FailingReactionBot:
+            async def set_message_reaction(self, **kwargs):
+                raise BadRequest("Reaction is not allowed")
+
+        update = SimpleNamespace(
+            channel_post=SimpleNamespace(chat_id=-100127, message_id=790)
+        )
+
+        with patch.object(
+            main,
+            "db_get_publisher_channels",
+            return_value=[{"chat_id": -100127, "enabled": 1, "can_post": 1}],
+        ):
+            asyncio.run(
+                main.auto_react_to_channel_post(update, SimpleNamespace(bot=FailingReactionBot()))
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
