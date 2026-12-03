@@ -1720,33 +1720,39 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             else:
                 skipped += 1
         remaining = db_count_pending_referrals()
-        await query.edit_message_text(
-            f"انتهت هذه الدفعة ({min(batch_size, total_before)} طلبًا كحد أقصى).\n✅ قُبل وحُفظ: {succeeded}\n"
-            f"🗑 حُذف لأنه حُسم/لم يعد معلقًا: {deleted_stale}\n⏭ حُسم مسبقًا: {skipped}\n"
-            f"⚠️ تعذر تأكيده أو حفظه؛ بقي للمراجعة: {failed}\n"
-            f"المتبقي: {remaining}",
-            reply_markup=InlineKeyboardMarkup(
-                (
-                    [
+        try:
+            await query.edit_message_text(
+                f"انتهت هذه الدفعة ({min(batch_size, total_before)} طلبًا كحد أقصى).\n✅ قُبل وحُفظ: {succeeded}\n"
+                f"🗑 حُذف لأنه حُسم/لم يعد معلقًا: {deleted_stale}\n⏭ حُسم مسبقًا: {skipped}\n"
+                f"⚠️ تعذر تأكيده أو حفظه؛ بقي للمراجعة: {failed}\n"
+                f"المتبقي: {remaining}",
+                reply_markup=InlineKeyboardMarkup(
+                    (
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "▶️ متابعة الدفعة التالية",
+                                    callback_data="adm_ref_join_bulk_execute",
+                                )
+                            ]
+                        ]
+                        if remaining
+                        else []
+                    )
+                    + [
                         [
                             InlineKeyboardButton(
-                                "▶️ متابعة الدفعة التالية", callback_data="adm_ref_join_bulk_execute"
+                                "📥 مراجعة المتبقي", callback_data="adm_ref_join_requests"
                             )
-                        ]
+                        ],
+                        [InlineKeyboardButton("🔙 إدارة الدعوات", callback_data="adm_referrals")],
                     ]
-                    if remaining
-                    else []
-                )
-                + [
-                    [
-                        InlineKeyboardButton(
-                            "📥 مراجعة المتبقي", callback_data="adm_ref_join_requests"
-                        )
-                    ],
-                    [InlineKeyboardButton("🔙 إدارة الدعوات", callback_data="adm_referrals")],
-                ]
-            ),
-        )
+                ),
+            )
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+            logger.info("Bulk referral result message was already up to date")
         return
     if data.startswith("adm_ref_leaderboard:"):
         try:
