@@ -52,13 +52,9 @@ from database import (
     db_change_referral_channel,
     db_count_free_subscription_requests,
     db_list_referrals,
-    db_list_hidden_pending_referrals,
-    db_count_hidden_pending_referrals,
-    db_unhide_pending_referral,
     db_approve_referral,
-    db_hide_pending_referral,
-    db_record_referral_conflict,
     db_count_pending_referrals,
+    db_delete_unprocessable_referral,
     db_get_referral_promoter_stats,
     db_count_admin_support_notifications,
     db_count_open_referral_conflicts,
@@ -1508,13 +1504,6 @@ def _referral_join_requests_view(page: int = 0):
                 InlineKeyboardButton("❌ رفض", callback_data=f"ref:reject:{int(referral['id'])}"),
             ]
         )
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    "🗃 إخفاء من القائمة", callback_data=f"adm_ref_join_hide:{int(referral['id'])}"
-                )
-            ]
-        )
     nav = []
     if page > 0:
         nav.append(
@@ -1534,48 +1523,7 @@ def _referral_join_requests_view(page: int = 0):
                 )
             ]
         )
-    if db_count_hidden_pending_referrals():
-        rows.append(
-            [InlineKeyboardButton("🗃 أرشيف الطلبات المخفية", callback_data="adm_ref_join_hidden:0")]
-        )
     rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_referrals")])
-    return text, InlineKeyboardMarkup(rows)
-
-
-def _hidden_referral_requests_view(page: int = 0):
-    page_size = 10
-    total = db_count_hidden_pending_referrals()
-    items = db_list_hidden_pending_referrals(page_size, page * page_size)
-    pages = max(1, (total + page_size - 1) // page_size)
-    text = f"🗃 طلبات مخفية محليًا وما زالت معلقة: {total} · الصفحة {page + 1}/{pages}\n\n"
-    rows = []
-    for item in items:
-        text += (
-            f"#{int(item['id'])} — المستخدم <code>{int(item['referred_user_id'])}</code> "
-            f"عبر <code>{int(item['referrer_user_id'])}</code>\n"
-            f"سبب الإخفاء: {escape(str(item['hidden_reason'] or '—'))}\n"
-        )
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    "↩️ إعادته للمراجعة", callback_data=f"adm_ref_join_restore:{int(item['id'])}"
-                )
-            ]
-        )
-    if not items:
-        text += "الأرشيف فارغ."
-    nav = []
-    if page > 0:
-        nav.append(
-            InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_ref_join_hidden:{page - 1}")
-        )
-    if page + 1 < pages:
-        nav.append(
-            InlineKeyboardButton("التالي ➡️", callback_data=f"adm_ref_join_hidden:{page + 1}")
-        )
-    if nav:
-        rows.append(nav)
-    rows.append([InlineKeyboardButton("🔙 الطلبات المعلقة", callback_data="adm_ref_join_requests")])
     return text, InlineKeyboardMarkup(rows)
 
 
@@ -1657,12 +1605,6 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 ],
                 [
                     InlineKeyboardButton(
-                        f"🗃 أرشيف الطلبات المخفية ({db_count_hidden_pending_referrals()})",
-                        callback_data="adm_ref_join_hidden:0",
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
                         "🏆 سجل المروجين وترتيبهم", callback_data="adm_ref_leaderboard:0"
                     )
                 ],
@@ -1701,52 +1643,12 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         text, markup = _referral_join_requests_view(page)
         await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
         return
-    if data.startswith("adm_ref_join_hide:"):
-        try:
-            referral_id = int(data.rsplit(":", 1)[1])
-        except ValueError:
-            await query.answer("معرّف الطلب غير صالح.", show_alert=True)
-            return
-        hidden = db_hide_pending_referral(
-            referral_id, update.effective_user.id, "أرشفة يدوية من قائمة الطلبات الإدارية"
-        )
-        await query.answer(
-            "أُخفي من قائمة الإدارة فقط؛ لم يتغير طلب Telegram."
-            if hidden
-            else "الطلب حُسم أو أُخفي سابقًا.",
-            show_alert=True,
-        )
-        text, markup = _referral_join_requests_view()
-        await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
-        return
-    if data.startswith("adm_ref_join_hidden:"):
-        try:
-            page = max(0, int(data.rsplit(":", 1)[1]))
-        except ValueError:
-            page = 0
-        text, markup = _hidden_referral_requests_view(page)
-        await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
-        return
-    if data.startswith("adm_ref_join_restore:"):
-        try:
-            referral_id = int(data.rsplit(":", 1)[1])
-        except ValueError:
-            await query.answer("معرّف الطلب غير صالح.", show_alert=True)
-            return
-        restored = db_unhide_pending_referral(referral_id, update.effective_user.id)
-        await query.answer(
-            "أُعيد الطلب إلى قائمة المراجعة." if restored else "الطلب حُسم أو استُعيد سابقًا.",
-            show_alert=True,
-        )
-        text, markup = _hidden_referral_requests_view()
-        await query.edit_message_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
-        return
     if data == "adm_ref_join_bulk_confirm":
         total = db_count_pending_referrals()
         await query.edit_message_text(
             f"⚠️ تأكيد قبول جميع طلبات الانضمام المعلقة؟\n\nالعدد الحالي: {total}\n"
-            "سيحاول البوت قبول كل طلب على حدة. ما لا يمكن تأكيده سيُسجّل للمراجعة ويُخفى من قائمة المعلّق؛ "
-            "والطلبات التي حُسمت مسبقًا سيتم تجاوزها.",
+            "سيحاول البوت قبول كل طلب على حدة. الطلب الذي يؤكد Telegram أنه حُسم أو لم يعد معلقًا "
+            "سيُحذف نهائيًا من سجل البوت؛ أما فشل الاتصال غير المؤكد فسيبقى للمراجعة.",
             reply_markup=InlineKeyboardMarkup(
                 [
                     [
@@ -1764,23 +1666,7 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         batch_size = 25
         total_before = db_count_pending_referrals()
         referrals = db_list_referrals("join_requested", batch_size)
-        succeeded = hidden_for_review = skipped = failed = 0
-
-        def archive_for_review(referral_id, telegram_result, local_result, detail):
-            hidden = db_hide_pending_referral(
-                referral_id, update.effective_user.id, str(detail)[:500]
-            )
-            if hidden:
-                db_record_referral_conflict(
-                    referral_id,
-                    "approve",
-                    telegram_result,
-                    local_result,
-                    str(detail)[:500],
-                    update.effective_user.id,
-                )
-            return hidden
-
+        succeeded = deleted_stale = skipped = failed = 0
         for referral in referrals:
             referral_id = int(referral["id"])
             try:
@@ -1789,78 +1675,55 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
                     user_id=int(referral["referred_user_id"]),
                 )
             except TelegramError as exc:
-                try:
-                    hidden = archive_for_review(
-                        referral_id,
-                        "unknown",
-                        "unchanged",
-                        f"تعذر تأكيد قبول Telegram؛ أُخفي للمراجعة: {type(exc).__name__}: {str(exc)[:300]}",
-                    )
-                except Exception:
-                    failed += 1
-                    logger.exception(
-                        "Could not archive bulk approval failure: referral_id=%s", referral_id
-                    )
-                    continue
-                if not hidden:
-                    skipped += 1
-                    continue
-                hidden_for_review += 1
-                logger.warning(
-                    "Bulk referral approval failed; referral_id=%s error_type=%s error=%s",
-                    referral_id,
-                    type(exc).__name__,
-                    str(exc),
+                error_text = str(exc).lower().replace("_", " ")
+                stale_indicators = (
+                    "request not found",
+                    "join request not found",
+                    "request is not pending",
+                    "not pending",
+                    "already a participant",
+                    "already participant",
+                    "already a member",
                 )
+                if isinstance(exc, BadRequest) and any(
+                    marker in error_text for marker in stale_indicators
+                ):
+                    try:
+                        if db_delete_unprocessable_referral(referral_id):
+                            deleted_stale += 1
+                        else:
+                            skipped += 1
+                    except Exception:
+                        failed += 1
+                        logger.exception(
+                            "Could not delete stale bulk referral: referral_id=%s", referral_id
+                        )
+                else:
+                    failed += 1
+                    logger.warning(
+                        "Bulk referral approval not confirmed; referral_id=%s error_type=%s",
+                        referral_id,
+                        type(exc).__name__,
+                    )
                 continue
             try:
                 changed = db_approve_referral(referral_id, update.effective_user.id)
-            except Exception as exc:
-                try:
-                    hidden = archive_for_review(
-                        referral_id,
-                        "approved",
-                        "error",
-                        f"قبِل Telegram الطلب لكن تعذر حفظ الحالة المحلية؛ أُخفي للمراجعة: {str(exc)[:300]}",
-                    )
-                except Exception:
-                    failed += 1
-                    logger.exception(
-                        "Could not archive local persistence failure: referral_id=%s", referral_id
-                    )
-                    continue
-                if hidden:
-                    hidden_for_review += 1
-                else:
-                    skipped += 1
+            except Exception:
+                failed += 1
                 logger.exception(
-                    "Telegram approved referral but DB update failed: referral_id=%s", referral_id
+                    "Telegram approved referral but local persistence failed: referral_id=%s",
+                    referral_id,
                 )
                 continue
             if changed:
                 succeeded += 1
             else:
-                try:
-                    hidden = archive_for_review(
-                        referral_id,
-                        "approved",
-                        "unchanged",
-                        "نفّذ Telegram القبول لكن لم تتغير الحالة المحلية؛ أُخفي للمراجعة.",
-                    )
-                    if hidden:
-                        hidden_for_review += 1
-                    else:
-                        skipped += 1
-                except Exception:
-                    failed += 1
-                    logger.exception(
-                        "Could not archive unpersisted approval: referral_id=%s", referral_id
-                    )
+                skipped += 1
         remaining = db_count_pending_referrals()
         await query.edit_message_text(
-            f"انتهت هذه الدفعة ({min(batch_size, total_before)} طلبًا كحد أقصى).\n✅ نُفذ وحُفظ: {succeeded}\n"
-            f"🗃 أُخفي للمراجعة: {hidden_for_review}\n⏭ حُسم مسبقًا أو أُخفي: {skipped}\n"
-            f"⚠️ تعذر تسجيله/أرشفته: {failed}\n"
+            f"انتهت هذه الدفعة ({min(batch_size, total_before)} طلبًا كحد أقصى).\n✅ قُبل وحُفظ: {succeeded}\n"
+            f"🗑 حُذف لأنه حُسم/لم يعد معلقًا: {deleted_stale}\n⏭ حُسم مسبقًا: {skipped}\n"
+            f"⚠️ تعذر تأكيده أو حفظه؛ بقي للمراجعة: {failed}\n"
             f"المتبقي: {remaining}",
             reply_markup=InlineKeyboardMarkup(
                 (
