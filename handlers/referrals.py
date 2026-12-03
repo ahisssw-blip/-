@@ -150,6 +150,7 @@ async def handle_referral_admin_input(update, context, text: str) -> bool:
     try:
         value = int(str(text).strip())
         bounds = {
+            "count_hours": (1, 720),
             "points_required": (1, 100000),
             "free_duration_days": (1, 3650),
         }
