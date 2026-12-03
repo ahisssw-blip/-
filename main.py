@@ -10,6 +10,7 @@
 import logging
 import os
 import re
+import sqlite3
 import traceback
 from copy import copy
 from logging.handlers import RotatingFileHandler
@@ -142,6 +143,10 @@ def _error_hint(error):
     name = type(error).__name__
     message = str(error).lower()
 
+    if isinstance(error, sqlite3.OperationalError):
+        _, hint = _sqlite_operational_diagnostic(error)
+        return hint
+
     if name == "Forbidden":
         return "Telegram رفض الإجراء؛ تحقق من حظر المستخدم أو صلاحيات البوت."
     if "message is not modified" in message:
@@ -155,6 +160,58 @@ def _error_hint(error):
     if name in ("TypeError", "ValueError"):
         return "راجع نوع القيمة أو المدخل عند السطر المحدد."
     return "افحص الدالة والسطر المحددين أدناه؛ أرسل التقرير للمراجعة لتحديد الإصلاح."
+
+
+def _sqlite_operational_diagnostic(error: sqlite3.OperationalError) -> tuple[str, str]:
+    """Return a safe SQLite failure category and remediation hint, never raw SQL text."""
+    message = str(error).lower()
+    code = getattr(error, "sqlite_errorcode", None)
+    primary_code = code & 0xFF if isinstance(code, int) else None
+
+    if primary_code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or any(
+        marker in message
+        for marker in ("database is locked", "database table is locked", "database is busy")
+    ):
+        return (
+            "busy_or_locked",
+            "SQLite مشغولة أو مقفلة؛ تأكد من تشغيل نسخة بوت واحدة وأن ملف القاعدة على قرص محلي دائم. أعد المحاولة بعد زوال القفل.",
+        )
+    if "readonly" in message or "read-only" in message:
+        return (
+            "readonly",
+            "قاعدة SQLite للقراءة فقط؛ صحّح صلاحية الكتابة لمستخدم البوت على ملف القاعدة ومجلده، وتحقق من BOT_DATABASE_PATH.",
+        )
+    if "disk is full" in message or "database or disk is full" in message:
+        return (
+            "disk_full",
+            "مساحة القرص غير كافية؛ أفرغ مساحة على الاستضافة ثم أعد تشغيل البوت.",
+        )
+    if "disk i/o error" in message or "i/o error" in message:
+        return (
+            "io_error",
+            "SQLite تعذرت عليها عملية إدخال/إخراج؛ تحقق من سلامة القرص الدائم ومساره، ولا تحذف قاعدة البيانات.",
+        )
+    if any(marker in message for marker in ("malformed", "not a database", "database disk image")):
+        return (
+            "database_corrupt",
+            "يبدو أن ملف SQLite تالف أو ليس قاعدة صالحة؛ أوقف البوت وخذ نسخة من الملف قبل أي استعادة أو إصلاح.",
+        )
+    if "unable to open database file" in message:
+        return (
+            "open_failed",
+            "تعذر فتح ملف SQLite؛ تحقق من BOT_DATABASE_PATH ووجود المجلد وصلاحيات مستخدم البوت على المجلد والملف.",
+        )
+    if any(
+        marker in message for marker in ("no such table", "no such column", "has no column named")
+    ):
+        return (
+            "schema_mismatch",
+            "مخطط قاعدة البيانات لا يطابق الكود؛ تأكد من أن البوت يستخدم ملف القاعدة الصحيح وأن init_db اكتمل بعد التحديث.",
+        )
+    return (
+        "other_operational_error",
+        "حدث خطأ SQLite تشغيلي؛ استخدم تصنيف ورمز SQLite أدناه، وافحص مسار القاعدة وصلاحياتها وسلامة القرص قبل تعديل البيانات.",
+    )
 
 
 def _is_expired_callback_query_error(error) -> bool:
@@ -191,6 +248,21 @@ async def global_error_handler(update, context):
         location = "غير محدد؛ لا يوجد إطار من كود المشروع في traceback"
         stack = "لا يوجد traceback تطبيقي متاح"
 
+    sqlite_context = ""
+    if isinstance(error, sqlite3.OperationalError):
+        category, _ = _sqlite_operational_diagnostic(error)
+        sqlite_code = getattr(error, "sqlite_errorcode", None)
+        sqlite_name = getattr(error, "sqlite_errorname", None)
+        safe_code = str(sqlite_code) if isinstance(sqlite_code, int) else "غير متاح"
+        safe_name = sqlite_name if isinstance(sqlite_name, str) else "غير متاح"
+        sqlite_context = f"تصنيف SQLite: {category}\nرمز SQLite: {safe_name} (code={safe_code})\n"
+        logger.error(
+            "SQLite diagnostic category=%s sqlite_errorname=%s sqlite_errorcode=%s",
+            category,
+            safe_name,
+            safe_code,
+        )
+
     logger.error(
         "Unhandled Telegram update failure (%s) at %s | path=%s",
         error_type,
@@ -204,6 +276,7 @@ async def global_error_handler(update, context):
         f"النوع: {error_type}\n"
         f"آخر موضع في المشروع: {location}\n"
         f"مسار الاستدعاء: {stack}\n"
+        f"{sqlite_context}"
         f"تلميح: {_error_hint(error)}\n\n"
         "تم إخفاء نص الاستثناء ومدخلات المستخدم حفاظًا على الخصوصية. "
         "يحتوي bot.log على تصنيف الاستثناء ومسار المشروع دون traceback خام."
