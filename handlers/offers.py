@@ -1184,10 +1184,19 @@ async def expire_due_offer_claims_job(context: ContextTypes.DEFAULT_TYPE) -> Non
     """Replace expired offer cards with a clear expiration notice."""
     try:
         expired_claims = db_expire_due_offer_claims()
-    except sqlite3.OperationalError:
-        # OperationalError is often caused by a transient SQLite lock, but its
-        # exact message is needed to distinguish that from schema/storage faults.
-        # Keep the existing outer error reporting while recording the traceback.
+    except sqlite3.OperationalError as exc:
+        error_code = getattr(exc, "sqlite_errorcode", None)
+        primary_code = error_code & 0xFF if error_code is not None else None
+        message = str(exc).lower()
+        is_busy = primary_code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or any(
+            marker in message
+            for marker in ("database is locked", "database table is locked", "database is busy")
+        )
+        if is_busy:
+            # This is a periodic cleanup job. The transaction rolled back in the
+            # database layer; leave the claims untouched and retry next interval.
+            logger.warning("Offer expiration deferred because SQLite is busy: %s", exc)
+            return
         logger.exception("SQLite OperationalError while expiring due offer claims")
         raise
     for claim in expired_claims:
