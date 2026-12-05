@@ -1,0 +1,4148 @@
+Directory structure:
+└── ahisssw-blip-bbb/
+    ├── channels.json
+    ├── config.json
+    ├── config.py
+    ├── locales.py
+    ├── main.py
+    ├── Procfile
+    ├── pyproject.toml
+    ├── quality-checks.sh
+    ├── QUALITY_CHECKS.md
+    ├── QUALITY_REPORT.md
+    ├── requirements.txt
+    ├── TEST_REPORT.md
+    ├── handlers/
+    │   ├── __init__.py
+    │   ├── common.py
+    │   ├── monitoring.py
+    │   ├── payment.py
+    │   ├── referrals.py
+    │   └── support.py
+    └── utils/
+        ├── __init__.py
+        └── anti_spam.py
+
+================================================
+FILE: channels.json
+================================================
+{
+  "_comment": "قنوات عامة يمكن تعديلها بسهولة من هنا",
+  "channels": [
+    {
+      "name": "✧xSyria✧",
+      "url": "https://t.me/+zPNTLhkZLxFhYmE0"
+    },
+    {
+      "name": "✧xSyria✧Plus",
+      "url": "https://t.me/+otkFQhjojh81MzNk"
+    },
+    {
+      "name": "✧xSyria✧MAX",
+      "url": "https://t.me/+sAcZVtPxSGIzZDhk"
+    },
+    {
+      "name": "🔥ميلفات البلد🔥",
+      "url": "https://t.me/+094dFbvTRCkyZjFk"
+    },
+    {
+      "name": "رورو",
+      "url": "https://t.me/+Xp-8hZce2rgzODA0"
+    },
+    {
+      "name": "بنت الشاويش",
+      "url": "https://t.me/+E4DXl3XSBlNhMzA0"
+    },
+    {
+      "name": "🔥السكن الجامعي🔥",
+      "url": "https://t.me/+l7jdmGp7BUwwMWI0"
+    },
+    {
+      "name": "الجامعة 🔞",
+      "url": "https://t.me/+JhqvkPoJkx02NGU0"
+    },
+    {
+      "name": "عندما يفتح الملف 🔥",
+      "url": "https://t.me/+lkGDfPCZCF8yNDRk"
+    },
+    {
+      "name": "🔥🔞سينما الساحل🔞🔥",
+      "url": "https://t.me/+dDCeX3PJevg3Zjg0"
+    },
+    {
+      "name": "كُلّهنَّ عاهرات",
+      "url": "https://t.me/+6krhFHNgv3xiNjQ0"
+    },
+    {
+      "name": "كجمجة ♥️",
+      "url": "https://t.me/+vThTGt7qBUwyMmM8"
+    },
+    {
+      "name": "رهام",
+      "url": "https://t.me/+m24WG2KUAbQ2NThk"
+    },
+    {
+      "name": "النخبة VIP",
+      "url": "https://t.me/+VRGp2itZXVhjN2I0"
+    },
+    {
+      "name": "الجامعة الاحتياطية",
+      "url": "https://t.me/+y2yL90EbLrU4MmQ0"
+    },
+    {
+      "name": "✧جامعة دمشق 🔞✧",
+      "url": "https://t.me/+gdT0JQhH9JNjMTA0"
+    },
+    {
+      "name": "احتياطية 🎁",
+      "url": "https://t.me/+_FUz_qhqw6ZlN2Fk"
+    },
+    {
+      "name": "احتياطية 2 🎁",
+      "url": "https://t.me/+cAjb1-HnfxpiZjE0"
+    },
+    {
+      "name": "جائزة ولادا (إناث وذكور)",
+      "url": "https://t.me/+uMJ7ZWR-4gVjNzZk"
+    }
+  ],
+  "single_private_channels": [
+    {
+      "name": "اللاذقية وريفها 1",
+      "url": "https://t.me/+lhRkZoNwtls1Nzc0"
+    },
+    {
+      "name": "اللاذقية وريفها 2",
+      "url": "https://t.me/+m12EZSXgFQM5Zjhk"
+    },
+    {
+      "name": "اللاذقية وريفها 3",
+      "url": "https://t.me/+dEpwar1TAYk3NDc0"
+    },
+    {
+      "name": "اللاذقية وريفها 4",
+      "url": "https://t.me/+RqtH8yaYnVUzMWY0"
+    },
+    {
+      "name": "القرداحة",
+      "url": "https://t.me/+LI2PczK6xn85ODdk"
+    },
+    {
+      "name": "الصليبة وما حولها",
+      "url": "https://t.me/+dSWHUqcjG0tiNjU0"
+    },
+    {
+      "name": "جبلة",
+      "url": "https://t.me/+faVy0CwXm4RlNTM0"
+    },
+    {
+      "name": "جبلة وريفها 1",
+      "url": "https://t.me/+FT2e2rEusNw4OTc0"
+    },
+    {
+      "name": "جبلة وريفها 2",
+      "url": "https://t.me/+WUOL1rvOoF9iZTI0"
+    },
+    {
+      "name": "طرطوس",
+      "url": "https://t.me/+m-mzeC4DcdAzZTZk"
+    },
+    {
+      "name": "طرطوس وريفها 1",
+      "url": "https://t.me/+-6Eq7DswuelkNGFk"
+    },
+    {
+      "name": "طرطوس وريفها 2",
+      "url": "https://t.me/+jeBbpdbphrdkYmNk"
+    },
+    {
+      "name": "طرطوس وريفها 3",
+      "url": "https://t.me/+yvRucrMzwL5lMTRk"
+    },
+    {
+      "name": "بانياس",
+      "url": "https://t.me/+lx6q21qcpktlN2I8"
+    },
+    {
+      "name": "حلب",
+      "url": "https://t.me/+Ue7wGTUw5AAzY2Y0"
+    },
+    {
+      "name": "حلب و ريفها 1",
+      "url": "https://t.me/+Uxy-G-s-svwxNTQ8"
+    },
+    {
+      "name": "حلب و ريفها 2",
+      "url": "https://t.me/+iJgiQLQlcUhjNjQ0"
+    },
+    {
+      "name": "حماة وريفها 1",
+      "url": "https://t.me/+NWgkv-5qJmxjOWVk"
+    },
+    {
+      "name": "حماة و ريفها 2",
+      "url": "https://t.me/+GTNHQw3O-LYwYTk0"
+    },
+    {
+      "name": "حمص وريفها 1",
+      "url": "https://t.me/+5NjvqE-M9400ZTk0"
+    },
+    {
+      "name": "حمص وريفها 2",
+      "url": "https://t.me/+kRM8Ix-IBuNjMmY0"
+    },
+    {
+      "name": "دمشق وريفها 1",
+      "url": "https://t.me/+ff_GQBzQVRE1NjNk"
+    },
+    {
+      "name": "دمشق وريفها 2",
+      "url": "https://t.me/+6KksWL-N3KI3NmY8"
+    },
+    {
+      "name": "بلوغرات",
+      "url": "https://t.me/+Cd3sTYD6ZX05OWVk"
+    }
+  ]
+}
+
+
+
+================================================
+FILE: config.json
+================================================
+{
+"TELEGRAM_CONTACT": "https://t.me/xSyriia_bot?start=support",
+  "WALLETS": {
+    "usdt_bep20": "0x04733B2e07337Eb2782688855bBc5Cc3b4A617e0",
+    "usdt_trc20": "TANjkECkvTTKijsdsbzPrLcAN2DWxtxDy3"
+  },
+  "SUBSCRIPTIONS": {
+    "VIP": {
+      "price_usd": 120,
+      "label": "👑 اشتراك VIP المميز 👑",
+      "details": "❌️ 🇸 🇾 🇷 🇮 🇦\n\n🎁 *اشــتــراك VIP الــمـمــيــز* 🎁\n🔴 *الاشتراك الدائم بـ 120$ فقط* 🔥\n\n🚀 *انضم الآن لأقوى اشتراك VIP في سوريا* 🚀\n\n💎 *ماذا ستحصل عند انضمامك؟*\n✅ *حصرياً:* مجموعات خاصة للتعارف والمواعدة (آمنة ومحمية) 💘\n✅ *دخول كامل:* لجميع القنوات والمجموعات المتخصصة بالمناطق (اللاذقية، طرطوس، حماه، حمص، دمشق، وغيرها..).\n✅ *بيانات دقيقة:* (رقم الموبايل، فيسبوك، إنستغرام، والعنوان) لكل اسم.\n✅ *محتوى فائق الجودة:* فيديوهات (HD) طويلة وصور كاملة بدون لوغو.\n✅ *ضمان الاستمرارية:* اشتراك دائم لمرة واحدة، مع أكثر من 500 قناة احتياطية لضمان حقك مهما حدث.\n\n🔥 *تحديثات يومية مستمرة وحصرية على مدار الساعة!* 🫣👏"
+    }
+  },
+  "BUTTONS": {
+    "btn_back": "🔙 رجــــوع 🔙 "
+  }
+}
+
+
+
+================================================
+FILE: config.py
+================================================
+"""Centralized bot configuration loading."""
+
+import json
+import logging
+import os
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env", override=False)
+CONFIG_FILE = BASE_DIR / "config.json"
+CHANNELS_FILE = BASE_DIR / "channels.json"
+DB_PATH = Path(os.environ.get("BOT_DATABASE_PATH", str(BASE_DIR / "database.db"))).expanduser()
+logger = logging.getLogger(__name__)
+
+
+class ConfigurationError(ValueError):
+    """Raised when runtime configuration cannot be used safely."""
+
+
+
+
+def load_config() -> dict[str, Any]:
+    """Load JSON configuration and apply environment overrides without logging secrets."""
+    if not CONFIG_FILE.exists():
+        data: dict[str, Any] = {}
+    else:
+        try:
+            with CONFIG_FILE.open("r", encoding="utf-8") as config_file:
+                data = json.load(config_file)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ConfigurationError("config.json is unreadable or invalid JSON") from exc
+        if not isinstance(data, dict):
+            raise ConfigurationError("The root of config.json must be an object")
+
+    token = os.environ.get("BOT_TOKEN")
+    if token is not None:
+        data["TOKEN"] = token
+    admin_ids = os.environ.get("BOT_ADMIN_IDS")
+    if admin_ids is not None:
+        data["ADMIN_IDS"] = [item.strip() for item in admin_ids.split(",") if item.strip()]
+    owner_id = os.environ.get("BOT_OWNER_ID")
+    if owner_id is not None:
+        data["OWNER_ID"] = owner_id
+    return data
+
+
+def validate_config(config: dict[str, Any]) -> None:
+    """Fail fast on missing credentials or malformed identifiers before startup side effects."""
+    token = config.get("TOKEN")
+    if (
+        not isinstance(token, str)
+        or not token.strip()
+        or "سأعدل" in token
+        or token.startswith("REPLACE_")
+    ):
+        raise ConfigurationError("BOT_TOKEN/TOKEN is missing or still a placeholder")
+
+    admin_ids = config.get("ADMIN_IDS", [])
+    if not isinstance(admin_ids, list) or not admin_ids:
+        raise ConfigurationError(
+            "ADMIN_IDS/BOT_ADMIN_IDS must contain at least one numeric Telegram user ID"
+        )
+    for value in admin_ids:
+        if isinstance(value, bool) or not str(value).lstrip("-").isdigit():
+            raise ConfigurationError("ADMIN_IDS/BOT_ADMIN_IDS contains a non-numeric value")
+        if int(value) == 0:
+            raise ConfigurationError("ADMIN_IDS/BOT_ADMIN_IDS cannot contain zero")
+
+    owner_id = config.get("OWNER_ID")
+    if owner_id is not None:
+        if isinstance(owner_id, bool) or not str(owner_id).lstrip("-").isdigit():
+            raise ConfigurationError("OWNER_ID/BOT_OWNER_ID must be numeric")
+        if int(owner_id) == 0:
+            raise ConfigurationError("OWNER_ID/BOT_OWNER_ID cannot be zero")
+
+
+def load_public_channels() -> list[dict[str, str]]:
+    """Load configured public channels; malformed entries are ignored."""
+    if not CHANNELS_FILE.exists():
+        return []
+    try:
+        with CHANNELS_FILE.open("r", encoding="utf-8") as channels_file:
+            data = json.load(channels_file)
+        channels = data.get("channels", []) if isinstance(data, dict) else []
+        if not isinstance(channels, list):
+            return []
+        return [
+            channel
+            for channel in channels
+            if isinstance(channel, dict)
+            and isinstance(channel.get("name"), str)
+            and isinstance(channel.get("url"), str)
+        ]
+    except (OSError, json.JSONDecodeError):
+        logger.exception("Unable to load channels.json")
+        return []
+
+
+def load_single_private_channels() -> list[dict[str, str]]:
+    """تحميل القنوات الخاصة المعروضة في زر الاشتراك بقناة خاصة واحدة."""
+    if not CHANNELS_FILE.exists():
+        return []
+    try:
+        with CHANNELS_FILE.open("r", encoding="utf-8") as channels_file:
+            data = json.load(channels_file)
+
+        channels = data.get("single_private_channels", []) if isinstance(data, dict) else []
+        if not isinstance(channels, list):
+            return []
+
+        return [
+            channel
+            for channel in channels
+            if isinstance(channel, dict)
+            and isinstance(channel.get("name"), str)
+            and isinstance(channel.get("url"), str)
+        ]
+    except (OSError, json.JSONDecodeError):
+        logger.exception("Unable to load single private channels from channels.json")
+        return []
+
+
+CFG = load_config()
+TOKEN = str(CFG.get("TOKEN") or "")
+_admin_ids = CFG.get("ADMIN_IDS", [])
+if not isinstance(_admin_ids, list):
+    logger.warning("ADMIN_IDS must be a list; using an empty admin list")
+    _admin_ids = []
+ADMIN_IDS = [int(value) for value in _admin_ids if str(value).lstrip("-").isdigit()]
+
+
+def _int_setting(name: str, default: int = 0) -> int:
+    env_name = f"BOT_{name}"
+    try:
+        return int(os.environ.get(env_name, os.environ.get(name, CFG.get(name, default))))
+    except (TypeError, ValueError):
+        logger.warning("Invalid integer configuration for %s; using default", name)
+        return default
+
+
+OWNER_ID = _int_setting("OWNER_ID", ADMIN_IDS[0] if ADMIN_IDS else 0)
+CHANNEL_ID = _int_setting("CHANNEL_ID")
+CHANNEL_LINK = str(CFG.get("CHANNEL_LINK", ""))
+BACKUP_CH_ID = _int_setting("BACKUP_CHANNEL_ID", CHANNEL_ID)
+SUPPORT = CFG.get("SUPPORT", {}) if isinstance(CFG.get("SUPPORT", {}), dict) else {}
+WALLETS = CFG.get("WALLETS", {}) if isinstance(CFG.get("WALLETS", {}), dict) else {}
+SUBS = CFG.get("SUBSCRIPTIONS", {}) if isinstance(CFG.get("SUBSCRIPTIONS", {}), dict) else {}
+BTNS = CFG.get("BUTTONS", {}) if isinstance(CFG.get("BUTTONS", {}), dict) else {}
+TELEGRAM_CONTACT = str(CFG.get("TELEGRAM_CONTACT", "https://t.me/your_support_username"))
+
+
+
+================================================
+FILE: locales.py
+================================================
+"""Existing bot copy, kept verbatim to make text edits explicit and reviewable."""
+
+TEXT = {
+    "banned_notice": "عذراً .. حاول في وقت آخر.",
+    "welcome": (
+        "✨ *أهـلاً و سـهـلاً {first_name}!* ✨\n\n"
+        "📺 *بـعـض قـنـواتـنـا الـعـامـة الـمـجـانـيـة* 👇\n\n"
+        "🔴 *هـذه الـقـائـمـة مـتـجـددة بـشـكـل شـبـه يـومـي 🔥* \n\n"
+        "⛔️ *مـلاحـظـة هـامـة جـداً:*\nاي تواصل مع اي طرف خارج نطاق هذا البوت وخارج طرق التواصل التي تُذكر ضمن القنوات التي في الأسفل، ليس لنا أي علاقة بها، ولسنا مسؤولين عنها. \n*وجب التنويه♥️* \n\n"
+        "🔴 سنقوم بالنشر يومياً على إحدى هذه القنوات , يمكنك الإشتراك بهم حميعاً 🔥\n\n"
+        "_اضغط على أي قناة للانتقال إليها مباشرة_\n\n"
+        "▬▬▬▬▬▬▬▬▬‏▬‏▬‏▬▬‏▬‏▬‏▬‏\n"
+        "👇 للاشتراك بالقنوات الخاصة اضغط الزر أدناه"
+    ),
+    "main_menu": (
+        "✨ *أهـلاً و سـهـلاً {first_name}!* ✨\n\n"
+        "📺 *بـعـض قـنـواتـنـا الـعـامـة الـمـجـانـيـة* 👇\n\n"
+        "🔴 *هـذه الـقـائـمـة مـتـجـددة بـشـكـل شـبـه يـومـي 🔥* \n\n"
+        "⛔️ *مـلاحـظـة هـامـة جـداً:*\nاي تواصل مع اي طرف خارج نطاق هذا البوت وخارج طرق التواصل التي تُذكر ضمن القنوات التي في الأسفل، ليس لنا أي علاقة بها، ولسنا مسؤولين عنها. \n*وجب التنويه♥️* \n\n"
+        "🔴 سنقوم بالنشر يومياً على إحدى هذه القنوات , يمكنك الإشتراك بهم حميعاً 🔥\n\n"
+        "_اضغط على أي قناة للانتقال إليها مباشرة_\n\n"
+        "▬▬▬▬▬▬▬▬▬‏▬‏▬‏▬▬‏▬‏▬‏▬‏\n"
+        "👇 للاشتراك بالقنوات الخاصة اضغط الزر أدناه"
+    ),
+    "payment_received": "✅ تم استلام الكود بنجاح! سيتم مراجعته والتحقق منه وتفعيل اشتراكك بشكل آلي.",
+    "payment_approved": '✅<b>✨مـــبـــروك✨</b>✅\n\n تم تفعيل اشتراك VIP الخاص بك بنجاح.\n\n يمكنك الآن الدخول إلى <b><a href="https://t.me/xSyriia_bot?start=private_channels">الــقــنــوات الــخــاصــة</a></b>.',
+    "payment_rejected": "❌ نعتذر، تم رفض طلب الدفع الخاص بك. يرجى التأكد من البيانات أو التواصل مع الدعم.",
+    "backup_caption": "📦 نسخة احتياطية دورية لقاعدة البيانات\n⏰ الوقت: {timestamp}\n🛡 نظام النسخ التلقائي",
+    "broadcast_body": "💬 *رسالة من الإدارة 📩:*\n\n{message}",
+    "single_private_intro": "*💎 قــائــمــة الــقــنــوات الــخــاصــة 💎*\n\n*🔒 لـلــمــشــتــركــيــن فــقــط 🔒*\n\n*للتواصل بأي وقت: user* @VNBNV",
+}
+
+
+
+================================================
+FILE: main.py
+================================================
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+╔══════════════════════════════════════════════════════════╗
+║         بوت الاشتراكات الاحترافي - النسخة المطورة          ║
+║         تطوير: Manus AI  |  v6.0 Professional           ║
+╚══════════════════════════════════════════════════════════╝
+"""
+
+import logging
+import os
+import re
+import sqlite3
+import traceback
+from copy import copy
+from logging.handlers import RotatingFileHandler
+from config import ADMIN_IDS, BASE_DIR, CFG, TOKEN, validate_config
+from database import init_db, close_db
+from telegram import BotCommand, BotCommandScopeChat, ReactionTypeEmoji
+from telegram.constants import ParseMode
+from telegram.error import BadRequest, NetworkError, RetryAfter, TelegramError, TimedOut
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    CallbackQueryHandler,
+    MessageHandler,
+    ChatMemberHandler,
+    filters,
+)
+
+from handlers.admin import (
+    cmd_admin,
+    cmd_sham_cash_link,
+    cmd_admin_bot_ban,
+    cmd_admin_channel_ban,
+)
+from handlers.common import (
+    backup_database,
+    build_channels_keyboard,
+    resume_broadcasts,
+    run_broadcast,
+    cleanup_temp_broadcast_messages,
+)
+from handlers.user import (
+    cmd_start,
+    cmd_help,
+    handle_callback,
+    handle_text,
+    cancel_pending_admin_action,
+)
+from locales import TEXT
+from utils.anti_spam import (
+    cleanup_spam_trackers,
+    is_spamming,
+    spam_tracker,
+    spam_warned,
+    SPAM_MUTE_SECONDS,
+)
+from database import db_get_publisher_channels, db_upsert_linked_channel
+from handlers.publisher import build_publisher_conversation, handle_post_reaction
+from handlers.payment import cleanup_expired_payment_links_job
+from handlers.offers import expire_due_offer_claims_job
+from handlers.referrals import (
+    handle_chat_member_update,
+    referral_channel_notification_job,
+    referral_membership_check_job,
+)
+
+__all__ = [
+    "ADMIN_IDS",
+    "TEXT",
+    "ParseMode",
+    "build_channels_keyboard",
+    "cmd_start",
+    "cmd_help",
+    "handle_callback",
+    "handle_text",
+    "run_broadcast",
+    "is_spamming",
+    "spam_tracker",
+    "spam_warned",
+    "SPAM_MUTE_SECONDS",
+]
+
+_TOKEN_PATTERN = re.compile(r"\bbot\d+:[A-Za-z0-9_-]{20,}\b")
+
+
+class SecretRedactingFormatter(logging.Formatter):
+    def format(self, record):
+        safe_record = copy(record)
+        args = safe_record.args
+        if isinstance(args, tuple):
+            safe_record.args = tuple(
+                type(value).__name__ if isinstance(value, BaseException) else value
+                for value in args
+            )
+        elif isinstance(args, dict):
+            safe_record.args = {
+                key: type(value).__name__ if isinstance(value, BaseException) else value
+                for key, value in args.items()
+            }
+        if safe_record.exc_info:
+            exception_name = type(safe_record.exc_info[1]).__name__
+            safe_record.msg = f"{safe_record.getMessage()} [exception={exception_name}]"
+            safe_record.args = ()
+            safe_record.exc_info = None
+            safe_record.exc_text = None
+            safe_record.stack_info = None
+        rendered = super().format(safe_record)
+        return _TOKEN_PATTERN.sub("[TELEGRAM_TOKEN_REDACTED]", rendered)
+
+
+_log_format = SecretRedactingFormatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s")
+
+_file_handler = RotatingFileHandler(
+    os.environ.get("BOT_LOG_PATH", str(BASE_DIR / "bot.log")),
+    maxBytes=5 * 1024 * 1024,
+    backupCount=3,
+    encoding="utf-8",
+)
+_console_handler = logging.StreamHandler()
+
+for _handler in (_file_handler, _console_handler):
+    _handler.setLevel(logging.ERROR)
+    _handler.setFormatter(_log_format)
+
+logging.basicConfig(
+    level=logging.ERROR,
+    handlers=[_file_handler, _console_handler],
+    force=True,
+)
+
+logging.getLogger("httpx").setLevel(logging.ERROR)
+logging.getLogger("httpcore").setLevel(logging.ERROR)
+logger = logging.getLogger(__name__)
+
+
+def _error_hint(error):
+    if error is None:
+        return "لم يصل كائن الاستثناء؛ راجع سجل الخادم."
+
+    name = type(error).__name__
+    message = str(error).lower()
+
+    if isinstance(error, sqlite3.OperationalError):
+        _, hint = _sqlite_operational_diagnostic(error)
+        return hint
+
+    if name == "Forbidden":
+        return "Telegram رفض الإجراء؛ تحقق من حظر المستخدم أو صلاحيات البوت."
+    if "message is not modified" in message:
+        return "الرسالة والأزرار لم تتغير؛ غالبًا خطأ غير ضار."
+    if "there is no text in the message to edit" in message:
+        return "الكود حاول تعديل نص في رسالة وسائط؛ استخدم تعديل الشرح أو أرسل رسالة جديدة."
+    if name == "BadRequest":
+        return "Telegram رفض محتوى الطلب؛ راجع وصف الخطأ والسطر المحدد."
+    if name == "TimedOut":
+        return "انتهت مهلة الاتصال؛ تحقق من اتصال الاستضافة بـ Telegram، ثم جرّب مجددًا."
+    if name in ("TypeError", "ValueError"):
+        return "راجع نوع القيمة أو المدخل عند السطر المحدد."
+    return "افحص الدالة والسطر المحددين أدناه؛ أرسل التقرير للمراجعة لتحديد الإصلاح."
+
+
+def _sqlite_operational_diagnostic(error: sqlite3.OperationalError) -> tuple[str, str]:
+    """Return a safe SQLite failure category and remediation hint, never raw SQL text."""
+    message = str(error).lower()
+    code = getattr(error, "sqlite_errorcode", None)
+    primary_code = code & 0xFF if isinstance(code, int) else None
+
+    if primary_code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or any(
+        marker in message
+        for marker in ("database is locked", "database table is locked", "database is busy")
+    ):
+        return (
+            "busy_or_locked",
+            "SQLite مشغولة أو مقفلة؛ تأكد من تشغيل نسخة بوت واحدة وأن ملف القاعدة على قرص محلي دائم. أعد المحاولة بعد زوال القفل.",
+        )
+    if "readonly" in message or "read-only" in message:
+        return (
+            "readonly",
+            "قاعدة SQLite للقراءة فقط؛ صحّح صلاحية الكتابة لمستخدم البوت على ملف القاعدة ومجلده، وتحقق من BOT_DATABASE_PATH.",
+        )
+    if "disk is full" in message or "database or disk is full" in message:
+        return (
+            "disk_full",
+            "مساحة القرص غير كافية؛ أفرغ مساحة على الاستضافة ثم أعد تشغيل البوت.",
+        )
+    if "disk i/o error" in message or "i/o error" in message:
+        return (
+            "io_error",
+            "SQLite تعذرت عليها عملية إدخال/إخراج؛ تحقق من سلامة القرص الدائم ومساره، ولا تحذف قاعدة البيانات.",
+        )
+    if any(marker in message for marker in ("malformed", "not a database", "database disk image")):
+        return (
+            "database_corrupt",
+            "يبدو أن ملف SQLite تالف أو ليس قاعدة صالحة؛ أوقف البوت وخذ نسخة من الملف قبل أي استعادة أو إصلاح.",
+        )
+    if "unable to open database file" in message:
+        return (
+            "open_failed",
+            "تعذر فتح ملف SQLite؛ تحقق من BOT_DATABASE_PATH ووجود المجلد وصلاحيات مستخدم البوت على المجلد والملف.",
+        )
+    if any(
+        marker in message for marker in ("no such table", "no such column", "has no column named")
+    ):
+        return (
+            "schema_mismatch",
+            "مخطط قاعدة البيانات لا يطابق الكود؛ تأكد من أن البوت يستخدم ملف القاعدة الصحيح وأن init_db اكتمل بعد التحديث.",
+        )
+    return (
+        "other_operational_error",
+        "حدث خطأ SQLite تشغيلي؛ استخدم تصنيف ورمز SQLite أدناه، وافحص مسار القاعدة وصلاحياتها وسلامة القرص قبل تعديل البيانات.",
+    )
+
+
+def _is_expired_callback_query_error(error) -> bool:
+    if not isinstance(error, BadRequest):
+        return False
+    message = str(error).lower()
+    return "query is too old" in message or "query id is invalid" in message
+
+
+def _is_unchanged_message_error(error) -> bool:
+    return isinstance(error, BadRequest) and "message is not modified" in str(error).lower()
+
+
+async def global_error_handler(update, context):
+    error = context.error
+    if _is_expired_callback_query_error(error):
+        logger.info("Ignored expired Telegram callback query")
+        return
+    if _is_unchanged_message_error(error):
+        logger.info("Ignored Telegram edit because the message was already current")
+        return
+    error_type = type(error).__name__ if error is not None else "unknown"
+
+    app_frames = []
+    if error is not None and error.__traceback__:
+        app_frames = [
+            frame
+            for frame in traceback.extract_tb(error.__traceback__)
+            if "/handlers/" in frame.filename or frame.filename.endswith("/main.py")
+        ]
+
+    if app_frames:
+        frame = app_frames[-1]
+        filename = frame.filename.rsplit("/", 1)[-1]
+        location = f"{filename}:{frame.lineno} داخل {frame.name}"
+        stack = " ← ".join(
+            f"{item.filename.rsplit('/', 1)[-1]}:{item.lineno} ({item.name})"
+            for item in app_frames[-5:]
+        )
+    else:
+        location = "غير محدد؛ لا يوجد إطار من كود المشروع في traceback"
+        stack = "لا يوجد traceback تطبيقي متاح"
+
+    sqlite_context = ""
+    if isinstance(error, sqlite3.OperationalError):
+        category, _ = _sqlite_operational_diagnostic(error)
+        sqlite_code = getattr(error, "sqlite_errorcode", None)
+        sqlite_name = getattr(error, "sqlite_errorname", None)
+        safe_code = str(sqlite_code) if isinstance(sqlite_code, int) else "غير متاح"
+        safe_name = sqlite_name if isinstance(sqlite_name, str) else "غير متاح"
+        sqlite_context = f"تصنيف SQLite: {category}\nرمز SQLite: {safe_name} (code={safe_code})\n"
+        logger.error(
+            "SQLite diagnostic category=%s sqlite_errorname=%s sqlite_errorcode=%s",
+            category,
+            safe_name,
+            safe_code,
+        )
+
+    logger.error(
+        "Unhandled Telegram update failure (%s) at %s | path=%s",
+        error_type,
+        location,
+        stack,
+        exc_info=(type(error), error, error.__traceback__) if error else None,
+    )
+
+    if isinstance(error, (NetworkError, TimedOut, RetryAfter)):
+        logger.warning(
+            "Skipped admin error report because Telegram is unavailable or rate-limited (%s)",
+            error_type,
+        )
+        return
+
+    report = (
+        "🚨 خطأ في البوت\n"
+        f"النوع: {error_type}\n"
+        f"آخر موضع في المشروع: {location}\n"
+        f"مسار الاستدعاء: {stack}\n"
+        f"{sqlite_context}"
+        f"تلميح: {_error_hint(error)}\n\n"
+        "تم إخفاء نص الاستثناء ومدخلات المستخدم حفاظًا على الخصوصية. "
+        "يحتوي bot.log على تصنيف الاستثناء ومسار المشروع دون traceback خام."
+    )
+    report = _TOKEN_PATTERN.sub("[TELEGRAM_TOKEN_REDACTED]", report)[:3900]
+
+    for admin_id in ADMIN_IDS:
+        try:
+            await context.bot.send_message(chat_id=admin_id, text=report)
+        except TelegramError:
+            logger.exception(
+                "Could not deliver error report to admin_id=%s",
+                admin_id,
+            )
+
+
+async def post_init(application):
+    await application.bot.set_my_commands(
+        [
+            BotCommand("start", "بدء البوت 🚀"),
+            BotCommand("help", "مساعدة ❓"),
+        ]
+    )
+    admin_commands = [
+        BotCommand("start", "بدء البوت 🚀"),
+        BotCommand("help", "مساعدة ❓"),
+        BotCommand("admin", "لوحة التحكم 🛡"),
+        BotCommand("sham_cash_link", "إنشاء رابط شام كاش 💳"),
+        BotCommand("ban_user_bot", "حظر/رفع من البوت 🚫"),
+        BotCommand("ban_user_channels", "حظر/رفع من القنوات 🚫"),
+    ]
+    for admin_id in ADMIN_IDS:
+        try:
+            await application.bot.set_my_commands(
+                admin_commands,
+                scope=BotCommandScopeChat(chat_id=admin_id),
+            )
+        except TelegramError:
+            logger.warning(
+                "Could not set private command menu for admin_id=%s",
+                admin_id,
+                exc_info=True,
+            )
+    if application.job_queue:
+        application.job_queue.run_once(
+            resume_broadcasts_job,
+            when=0,
+            name="resume-broadcasts",
+        )
+
+
+async def track_bot_channel(update, context):
+    change = update.my_chat_member
+    if not change:
+        return
+
+    chat = change.chat
+    if chat.type not in ("channel", "supergroup"):
+        return
+
+    member = change.new_chat_member
+    can_restrict = member.status == "creator" or (
+        member.status == "administrator" and bool(getattr(member, "can_restrict_members", False))
+    )
+
+    db_upsert_linked_channel(
+        chat_id=chat.id,
+        title=chat.title or "",
+        username=chat.username or "",
+        can_restrict=can_restrict,
+    )
+
+
+async def auto_react_to_channel_post(update, context):
+    """Add a heart to new posts in enabled publisher channels without user-facing UI."""
+    post = update.channel_post
+    if post is None:
+        return
+
+    is_enabled_publisher_channel = any(
+        int(channel["chat_id"]) == int(post.chat_id)
+        and bool(channel["enabled"])
+        and bool(channel["can_post"])
+        for channel in db_get_publisher_channels()
+    )
+    if not is_enabled_publisher_channel:
+        return
+
+    try:
+        await context.bot.set_message_reaction(
+            chat_id=post.chat_id,
+            message_id=post.message_id,
+            reaction=[ReactionTypeEmoji(emoji="❤️")],
+        )
+    except TelegramError as error:
+        # Invalid/unsupported posts, missing rights, and transient Telegram errors
+        # should not turn an otherwise healthy update into a global error report.
+        logger.warning(
+            "Automatic channel reaction skipped for chat_id=%s message_id=%s (%s)",
+            post.chat_id,
+            post.message_id,
+            type(error).__name__,
+        )
+
+
+async def cleanup_spam_trackers_job(context):
+    cleanup_spam_trackers()
+
+
+async def resume_broadcasts_job(context):
+    await resume_broadcasts(context.application)
+
+
+def main():
+    validate_config(CFG)
+    init_db()
+
+    app = Application.builder().token(TOKEN).post_init(post_init).build()
+    app.add_error_handler(global_error_handler)
+
+    # Register the publisher conversation before generic messages/callbacks so its steps are consumed first.
+    app.add_handler(build_publisher_conversation())
+    app.add_handler(CommandHandler("start", cmd_start))
+    app.add_handler(CommandHandler("admin", cmd_admin))
+    app.add_handler(CommandHandler("sham_cash_link", cmd_sham_cash_link))
+    app.add_handler(CommandHandler("ban_user_bot", cmd_admin_bot_ban))
+    app.add_handler(CommandHandler("ban_user_channels", cmd_admin_channel_ban))
+    app.add_handler(CommandHandler("help", cmd_help))
+    app.add_handler(MessageHandler(filters.COMMAND, cancel_pending_admin_action))
+    app.add_handler(
+        ChatMemberHandler(
+            track_bot_channel,
+            ChatMemberHandler.MY_CHAT_MEMBER,
+        )
+    )
+    app.add_handler(
+        MessageHandler(filters.UpdateType.CHANNEL_POST, auto_react_to_channel_post)
+    )
+    app.add_handler(
+        ChatMemberHandler(
+            handle_chat_member_update,
+            ChatMemberHandler.CHAT_MEMBER,
+        )
+    )
+    app.add_handler(CallbackQueryHandler(handle_post_reaction, pattern=r"^pr:"))
+    app.add_handler(CallbackQueryHandler(handle_callback))
+    app.add_handler(
+        MessageHandler(
+            (
+                filters.TEXT
+                | filters.FORWARDED
+                | filters.PHOTO
+                | filters.VIDEO
+                | filters.ANIMATION
+                | filters.AUDIO
+                | filters.VOICE
+                | filters.VIDEO_NOTE
+                | filters.Document.ALL
+                | filters.Sticker.ALL
+                | filters.CONTACT
+                | filters.LOCATION
+                | filters.VENUE
+                | filters.POLL
+                | filters.Dice.ALL
+            )
+            & ~filters.COMMAND,
+            handle_text,
+        )
+    )
+
+    if app.job_queue:
+        app.job_queue.run_repeating(backup_database, interval=21600, first=10)
+        app.job_queue.run_repeating(
+            cleanup_spam_trackers_job,
+            interval=600,
+            first=600,
+        )
+        app.job_queue.run_repeating(
+            referral_membership_check_job,
+            interval=600,
+            first=600,
+            name="referral-membership-check",
+        )
+        app.job_queue.run_repeating(
+            referral_channel_notification_job,
+            interval=60,
+            first=10,
+            name="referral-channel-notifications",
+        )
+        app.job_queue.run_repeating(
+            cleanup_expired_payment_links_job,
+            interval=15,
+            first=5,
+            name="cleanup-expired-payment-links",
+        )
+        app.job_queue.run_repeating(
+            expire_due_offer_claims_job,
+            interval=15,
+            first=5,
+            name="expire-due-offer-claims",
+        )
+        app.job_queue.run_repeating(
+            cleanup_temp_broadcast_messages,
+            interval=30,
+            first=30,
+        )
+    logger.info("🚀 البوت v6.0 يعمل الآن بكافة التعديلات المطلوبة!")
+    try:
+        app.run_polling(
+            allowed_updates=[
+                "message",
+                "callback_query",
+                "my_chat_member",
+                "chat_member",
+                "channel_post",
+            ],
+            drop_pending_updates=False,
+        )
+    finally:
+        close_db()
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================
+FILE: Procfile
+================================================
+worker: python main.py
+
+
+
+================================================
+FILE: pyproject.toml
+================================================
+[project]
+name = "telegram-subscription-bot"
+version = "1.0.0"
+description = "Telegram subscription bot"
+requires-python = ">=3.10"
+dependencies = [
+  "python-telegram-bot[job-queue]>=20.0,<23.0",
+  "python-dotenv>=1.0,<2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0,<10.0",
+  "pytest-cov>=5.0,<8.0",
+  "ruff>=0.6,<1.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+exclude = [".git", ".venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = ["E501"]
+
+[tool.coverage.run]
+branch = true
+source = ["config", "database", "handlers", "utils"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+
+
+================================================
+FILE: quality-checks.sh
+================================================
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+python_bin="${PYTHON:-python3}"
+tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/telegram-bot-quality.XXXXXX")"
+trap 'rm -rf "$tmpdir"' EXIT
+
+# Do not load any local dotenv file; all credentials below are test placeholders.
+export PYTHON_DOTENV_DISABLED=1
+export BOT_TOKEN='123456:TEST_ONLY_TOKEN'
+export BOT_ADMIN_IDS='12345'
+export BOT_OWNER_ID='12345'
+export BOT_DATABASE_PATH="$tmpdir/bot-test.db"
+export BOT_LOG_PATH="$tmpdir/bot-test.log"
+export COVERAGE_FILE="$tmpdir/.coverage"
+export PYTHONPYCACHEPREFIX="$tmpdir/pycache"
+export RUFF_CACHE_DIR="$tmpdir/ruff-cache"
+export TMPDIR="$tmpdir"
+
+if ! "$python_bin" -c 'import pytest, pytest_cov, ruff' >/dev/null 2>&1; then
+  printf 'Missing test tools in %s. Install the project dev dependencies first (pip install -e ".[dev]").\n' "$python_bin" >&2
+  exit 2
+fi
+
+PYTHONPATH=. "$python_bin" -m pytest \
+  --basetemp="$tmpdir/pytest" \
+  -q --cov=handlers --cov=database --cov-branch --cov-report=term-missing
+"$python_bin" -m ruff check .
+"$python_bin" -m ruff format --check .
+"$python_bin" -m compileall -q config.py database.py main.py locales.py handlers tests utils
+
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  git diff --check
+else
+  printf 'Skipping git diff --check: this folder is not a Git working tree.\n'
+fi
+
+
+
+================================================
+FILE: QUALITY_CHECKS.md
+================================================
+[Binary file]
+
+
+================================================
+FILE: QUALITY_REPORT.md
+================================================
+# تقرير تدقيق وتقوية بوت Telegram
+
+**الحالة:** نسخة تسليم منفصلة جرى فحصها محليًا — لا commit أو push أو نشر.
+**المصدر:** الملفات المنشورة من `ahisssw-blip/plusnew` عند commit `9f3f783b25201257354ab50130f65c72cba37c8a`.
+**نطاق التسليم:** نسخة كاملة من المصدر مع إصلاحات محلية إضافية في `handlers/offers.py` و`main.py` واختبارات رجعية؛ ليست نسخة مدموجة مع مجلد المستخدم القديم. لم تُنشأ أي commits.
+
+## ملخص تنفيذي
+
+أُجريت تحسينات محدودة مع إبقاء أسماء الأوامر وقيم `callback_data` الحالية دون تغيير: تمرير المرفقات بلا شرح إلى مساري الدعم والمراقبة، الاعتراف الآمن بالـcallback الذي لا يحمل بيانات، إخفاء نصوص الاستثناءات ومدخلات parser في السجلات والرسائل، وتصحيح اختبار التفويض ليستخدم callback الدفع الفعلي. وأضيف في هذه النسخة إصلاح التعامل مع بطاقة عرض وسائط بلا نص أو شرح، ومعاملة callback المنتهي كحالة متوقعة، واحتواء `Forbidden` عند مراسلة مستخدم حظر البوت. أُضيفت اختبارات رجعية لهذه الحالات، وتوثيق تدفق البوت ومصفوفة التغطية وتحسينات الواجهة وإرشادات تشغيل الفحوص.
+
+## تغييرات السلامة والسلوك
+
+- ينسخ `SecretRedactingFormatter` سجل logging قبل تنسيقه، ويستبدل كائنات الاستثناءات بنوعها، ويحذف `exc_info` وtraceback الخام. يسجل معالج الخطأ العام نوع الاستثناء وموضع/مسار ملفات المشروع المنقح. يبقى ذلك مفيدًا للتشخيص لكنه لا يحفظ تفاصيل stack trace الخام.
+- لم تعد رسائل فشل المعاينة والنشر وتعديل المنشورات والردود الإدارية وربط القنوات تعرض نص Telegram exception مباشرة. تعرض للمستخدم خطوات تحقق عامة، بينما يبقى نوع الاستثناء في السجل.
+- أخطاء التحليل في إعداد بوابة الدفع وتفاصيل الدفع الثابتة تستخدم رسائل تحقق مكتوبة مسبقًا؛ الأخطاء غير المتوقعة من parsing لا تعيد إدخال القيمة المدخلة إلى المطالبة.
+- قبل التعديل، كان `handle_text` يخرج مبكرًا عندما لا يوجد نص أو شرح، حتى لو كانت الرسالة الإعلامية معروفة. أصبح يخرج مبكرًا فقط للنوع المجهول؛ واختُبر تسجيل صورة بلا شرح ونسخها وحذفها في مساري الدعم والعام.
+- يُعترف بالـcallback المفقود/الفارغ برسالة واضحة ثم يعود المعالج دون استدعاء عمليات تعتمد على `startswith` أو `user.id`.
+- في callbacks العروض، تُعدّل الرسالة كنص عندما يكون لها نص، ويُعدّل شرح الوسيط عندما يكون موجودًا والنص ضمن حد Telegram، وإلا تُرسل بطاقة نصية بديلة وتُزال أزرار البطاقة القديمة. يعالج ذلك `There is no text in the message to edit` دون محاولة تعديل نص في رسالة وسائط بلا نص أو شرح.
+- عند إرسال بطاقة عرض إلى مستخدم حظر البوت، يلتقط مسار الإرسال `Forbidden` ويسجل المستخدم كمحظور بدل تمرير الاستثناء إلى معالج الأخطاء العام. كما تُتجاهل أخطاء callback المنتهية المعروفة (`Query is too old` أو `query id is invalid`) كتوقع تشغيلي ولا يُرسل عنها تنبيه أدمن عام.
+- أُضيف `.gitignore` لملفات الأسرار المحلية، قواعد البيانات والسجلات ومخرجات Python والاختبارات. وصُحح تنبيه `QUALITY_CHECKS.md`: بيانات Git المتاحة لم تُظهر `.env` ضمن المسارات المتتبعة، ولم تُفتح محتويات أي ملف أسرار.
+
+## نتائج الفحوص
+
+أُجريت الفحوص داخل بيئة Python مؤقتة خارج المستودع باستخدام SQLite للاختبارات؛ لم يُشغّل البوت ولم توجد اتصالات فعلية بـTelegram أو بوابة دفع.
+
+| الفحص | النتيجة |
+|---|---|
+| pytest + pytest-cov | **58 passed** خلال 3.24 ثانية |
+| إجمالي التغطية الفرعية (`handlers` و`database`) | **30%** |
+| Ruff lint | ناجح — `All checks passed!` |
+| Ruff format | ناجح — 22 ملفًا منسقًا |
+| compileall | ناجح |
+| git diff --check | ناجح |
+
+بيئة الفحص: Python 3.12.3، pytest 9.2.0، pytest-cov 7.1.0، Ruff 0.17.6، و`python-telegram-bot` 22.8.
+
+| الوحدة | خط الأساس | النتيجة النهائية |
+|---|---:|---:|
+| `database.py` | 47% | 47% |
+| `handlers/admin.py` | 17% | 17% |
+| `handlers/common.py` | 44% | 44% |
+| `handlers/monitoring.py` | 27% | 35% |
+| `handlers/offers.py` | 33% | 36% |
+| `handlers/payment.py` | 13% | 19% |
+| `handlers/publisher.py` | 5% | 5% |
+| `handlers/support.py` | 60% | 60% |
+| `handlers/user.py` | 23% | 23% |
+
+تفاصيل ربط الاختبارات وفجوات التغطية في [`docs/TEST_COVERAGE_MATRIX.md`](docs/TEST_COVERAGE_MATRIX.md).
+
+## نتيجة مراجعة الأسرار والتشغيل
+
+- فُحصت أسماء المسارات فقط بحثًا عن `.env`، وفُحصت قائمة المسارات المتتبعة؛ لم يظهر ملف `.env` في البيانات المتاحة، ولم يُفتح أو يُعرض أي محتوى سري.
+- لم تُستخدم توكنات أو معرّفات تشغيل حقيقية، ولم يجر اتصال أو إرسال رسائل أو إجراء مدفوعات.
+- يوجّه سكربت الجودة `BOT_LOG_PATH` و`BOT_DATABASE_PATH` والتغطية وملفات bytecode وذاكرة Ruff إلى مساحة مؤقتة يحذفها عند الخروج. ولا ينشئ بيئة افتراضية أو يثبت حزمًا داخل المستودع.
+- لا تتضمن ملفات التسليم `.env` أو قواعد بيانات أو سجلات أو `.git` أو بيئات افتراضية أو إعدادات تشغيل لم تتغير.
+
+## حدود ونتائج تحتاج متابعة
+
+- التغطية الإجمالية **30%**؛ لا ينبغي تفسير نجاح الاختبارات على أنه إثبات شامل. مسار الناشر خصوصًا عند **5%**، وتبقى أجزاء كبيرة من واجهات قاعدة البيانات والإدارة والمدفوعات غير مغطاة.
+- تنقيح `exc_info` يحد من تفاصيل stack trace التي تتاح من سجلات التطبيق. يوفر معالج الخطأ العام موضع ومسارًا منقحين، لكن يلزم اختبار إضافي لمسارات الناشر وتنظيف الروابط وإشعارات الدعم قبل اعتبارها مغطاة.
+- لم تُختبر سلوكيات الشبكة أو صلاحيات Telegram live لأن الاتصال الحقيقي خارج نطاق الأمان المحدد.
+- لا تتضمن هذه المهمة تغييرًا في صياغة المستخدم السليمة أو callbacks أخرى؛ تم تحديث اختبار التفويض فقط إلى صيغة `adm_pay_ok:` الفعلية.
+
+## الملفات الناتجة
+
+- خريطة المسارات: `docs/BOT_FLOW_MAP.md`
+- مصفوفة التغطية: `docs/TEST_COVERAGE_MATRIX.md`
+- تحسينات تجربة المستخدم: `docs/UX_IMPROVEMENTS.md`
+- تشغيل فحوص الجودة: `QUALITY_CHECKS.md` و`quality-checks.sh`
+
+هذه الحزمة تسليم كامل للمصدر، ولا تتطلب تطبيق Patch. لم يُعدّل المستودع العام ولم تُرفع التغييرات إليه.
+
+
+
+================================================
+FILE: requirements.txt
+================================================
+python-telegram-bot[job-queue]==22.8
+python-dotenv>=1.0,<2.0
+
+
+
+================================================
+FILE: TEST_REPORT.md
+================================================
+# QA test report
+
+## Results
+
+- **15 offline integration tests** cover schema creation and migration, payment deduplication, conditional/replayed admin decisions, authorization, Markdown-safe message forwarding, TxID limits, broadcast progress and blocked-user state, `/start`, `/help`, support/end callback routes, exact welcome copy, and channel-button ordering.
+- The complete test suite passed in **five consecutive iterations** after the module split: **75/75 test executions passed**.
+- Ruff unused-import/static-name checks passed.
+- `compileall` passed for the entry point and all application/test modules.
+- The supplied advanced database schema was migrated on a disposable copy. The uploaded `database.db` was not modified.
+- The release archive was extracted and validated separately; the live `config.json` and `database.db` are intentionally excluded.
+
+## Test scope
+
+Telegram calls were mocked; no bot token was supplied and no live Telegram API requests were made. This validates local handler/database logic, not Telegram service availability or the contents/permissions of the production bot account.
+
+## UI preservation choice
+
+The existing menu labels, message text, callback IDs, and keyboard row order were preserved. The supplied screenshot does not display separate Support/End/arrow-key rows; adding new visible controls would change that UI. Their existing callback handling remains in the code, but new visible rows were not introduced under the strict no-layout-change constraint.
+
+## Broadcast recovery note
+
+Progress is stored after each recipient and resumed at the next checkpoint. A process crash in the interval after Telegram accepts a message but before SQLite saves that checkpoint can result in that one recipient receiving a duplicate on resume; Telegram sends and a local SQLite transaction cannot be made atomic together.
+
+
+
+================================================
+FILE: handlers/__init__.py
+================================================
+"""Telegram command, callback, and payment handlers."""
+
+
+
+================================================
+FILE: handlers/common.py
+================================================
+"""Shared Telegram helpers, backups, and broadcast execution."""
+
+import asyncio
+import datetime
+import json
+import logging
+import tempfile
+import os
+from pathlib import Path
+from functools import wraps
+
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.constants import ParseMode
+from telegram.error import BadRequest, Forbidden, TelegramError
+from telegram.ext import Application, ContextTypes
+from telegram.helpers import escape_markdown
+
+from config import (
+    ADMIN_IDS,
+    BACKUP_CH_ID,
+    CHANNEL_ID,
+    DB_PATH,
+    BTNS,
+    load_public_channels,
+)
+
+from database import (
+    db_backup_to,
+    db_broadcast_progress,
+    db_finish_broadcast,
+    db_pending_broadcasts,
+    db_mark_user_blocked,
+    db_schedule_temp_message_deletion,
+    db_get_due_temp_message_deletions,
+    db_remove_temp_message_deletion,
+    db_increment_temp_message_deletion_attempt,
+    db_is_broadcast_target
+)
+from locales import TEXT
+
+logger = logging.getLogger(__name__)
+MAX_TEMP_DELETE_ATTEMPTS = 5
+
+
+async def safe_edit_message_text(query, text: str, **kwargs):
+    """Edit a callback message, treating Telegram's unchanged-message race as a no-op."""
+    try:
+        return await query.edit_message_text(text, **kwargs)
+    except BadRequest as exc:
+        if "message is not modified" in str(exc).lower():
+            logger.debug("Skipped callback edit because the message is already current")
+            return None
+        raise
+
+
+async def backup_database(
+    context: ContextTypes.DEFAULT_TYPE,
+) -> bool:
+    snapshot_path = None
+    try:
+        if os.environ.get("ENABLE_REMOTE_BACKUP", "0").lower() not in {"1", "true", "yes"}:
+            logger.warning("Remote database backup is disabled by safe default")
+            return False
+        if not BACKUP_CH_ID or BACKUP_CH_ID == CHANNEL_ID:
+            logger.error(
+                "Remote backup target is missing or equals a public channel; refusing backup"
+            )
+            return False
+        if not DB_PATH.exists():
+            logger.error("Database backup skipped: database file does not exist")
+            return False
+
+        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        with tempfile.NamedTemporaryFile(
+            prefix="bot-backup-",
+            suffix=".db",
+            delete=False,
+        ) as f:
+            snapshot_path = Path(f.name)
+
+        db_backup_to(snapshot_path)
+
+        with snapshot_path.open("rb") as f:
+            await context.bot.send_document(
+                chat_id=BACKUP_CH_ID,
+                document=f,
+                caption=TEXT["backup_caption"].format(timestamp=now_str),
+            )
+
+        logger.info("Database backup sent successfully.")
+        return True
+
+    except Exception:
+        logger.exception("Database backup failed")
+        return False
+
+    finally:
+        if snapshot_path:
+            snapshot_path.unlink(missing_ok=True)
+
+
+async def validate_broadcast_message(
+    bot,
+    chat_id: int,
+    message: str,
+) -> tuple[bool, str]:
+    """Validate Markdown and message length before creating a broadcast."""
+    if len(message) > 3900:
+        return False, "الرسالة أطول من الحد المسموح. اختصرها إلى 3900 حرف أو أقل."
+
+    try:
+        preview = await bot.send_message(
+            chat_id=chat_id,
+            text=TEXT["broadcast_body"].format(message=message),
+            parse_mode=ParseMode.MARKDOWN,
+        )
+    except TelegramError:
+        logger.exception("Broadcast Markdown validation failed")
+        return False, ("لم يتم قبول تنسيق الرسالة. راجع تنسيق Markdown أو حاول مرة أخرى.")
+
+    try:
+        await bot.delete_message(
+            chat_id=chat_id,
+            message_id=preview.message_id,
+        )
+    except TelegramError:
+        logger.warning("Could not delete the temporary broadcast validation message")
+
+    return True, ""
+
+
+async def cleanup_temp_broadcast_messages(context: ContextTypes.DEFAULT_TYPE):
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    tasks = db_get_due_temp_message_deletions(now, limit=200)
+
+    for task in tasks:
+        try:
+            await context.bot.delete_message(
+                chat_id=int(task["chat_id"]),
+                message_id=int(task["message_id"]),
+            )
+        except BadRequest as exc:
+            # BadRequest is deterministic (for example, an old message or a
+            # message that is already gone); retrying it on every job run cannot help.
+            db_remove_temp_message_deletion(int(task["id"]))
+            logger.info(
+                "Discarded non-retryable temporary deletion chat_id=%s message_id=%s (%s)",
+                task["chat_id"],
+                task["message_id"],
+                type(exc).__name__,
+            )
+        except Forbidden:
+            db_remove_temp_message_deletion(int(task["id"]))
+            logger.warning(
+                "Discarded temporary deletion after Telegram denied access chat_id=%s message_id=%s",
+                task["chat_id"],
+                task["message_id"],
+            )
+        except TelegramError as exc:
+            attempts = db_increment_temp_message_deletion_attempt(int(task["id"]))
+
+            logger.warning(
+                "Could not delete temporary broadcast message "
+                "chat_id=%s message_id=%s (attempt %s/%s; error=%s)",
+                task["chat_id"],
+                task["message_id"],
+                attempts,
+                MAX_TEMP_DELETE_ATTEMPTS,
+                type(exc).__name__,
+            )
+
+            if attempts >= MAX_TEMP_DELETE_ATTEMPTS:
+                db_remove_temp_message_deletion(int(task["id"]))
+                logger.error(
+                    "Stopped retrying temporary message deletion after %s failures "
+                    "for chat_id=%s message_id=%s",
+                    attempts,
+                    task["chat_id"],
+                    task["message_id"],
+                )
+        else:
+            db_remove_temp_message_deletion(int(task["id"]))
+
+
+async def run_broadcast(
+    bot,
+    broadcast_id: int,
+    message: str,
+    targets: list[int],
+    start_index: int,
+    sent: int,
+    failed: int,
+    status_msg=None,
+    delete_after_minutes: int = 0,
+    source_chat_id: int | None = None,
+    source_message_id: int | None = None,
+    blocked_count: int = 0,
+) -> None:
+    """Send a broadcast sequentially and persist progress after each recipient."""
+    safe_message = escape_markdown(message, version=1)
+    blocked = blocked_count
+    for index in range(start_index, len(targets)):
+        user_id = int(targets[index])
+        if not db_is_broadcast_target(user_id):
+            db_broadcast_progress(
+                broadcast_id,
+                index + 1,
+                sent,
+                failed,
+                blocked,
+            )
+            continue     
+        try:
+            if source_chat_id is not None and source_message_id is not None:
+                copied_message = await bot.copy_message(
+                    chat_id=user_id,
+                    from_chat_id=source_chat_id,
+                    message_id=source_message_id,
+                )
+                sent_message_id = copied_message.message_id
+            else:
+                sent_message = await bot.send_message(
+                    chat_id=user_id,
+                    text=TEXT["broadcast_body"].format(message=safe_message),
+                    parse_mode=ParseMode.MARKDOWN,
+                )
+                sent_message_id = sent_message.message_id
+
+            if delete_after_minutes > 0:
+                delete_at = (
+                    datetime.datetime.now(datetime.timezone.utc)
+                    + datetime.timedelta(minutes=delete_after_minutes)
+                ).isoformat()
+
+                try:
+                    db_schedule_temp_message_deletion(
+                        chat_id=user_id,
+                        message_id=sent_message_id,
+                        delete_at=delete_at,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Message sent to user_id=%s, but its temporary "
+                        "deletion task could not be saved",
+                        user_id,
+                    )
+
+            sent += 1
+        except TelegramError as exc:
+            failed += 1
+            error_text = str(exc).lower()
+            if "blocked" in error_text or "forbidden" in error_text:
+                blocked += 1
+                db_mark_user_blocked(user_id)
+            logger.warning("Broadcast delivery failed (%s)", type(exc).__name__)
+        db_broadcast_progress(broadcast_id, index + 1, sent, failed, blocked)
+        await asyncio.sleep(0.05)
+
+    db_finish_broadcast(broadcast_id)
+    if status_msg is not None:
+        try:
+            await status_msg.edit_text(
+                "📊 انتهى تقرير الإذاعة\n"
+                f"👥 إجمالي المستلمين المستهدفين: {len(targets)}\n"
+                f"✅ تم الإرسال بنجاح: {sent}\n"
+                f"❌ فشل الإرسال: {failed}\n"
+                f"🚫 من حظروا البوت (ضمن حالات الفشل): {blocked}"
+            )
+        except TelegramError:
+            logger.exception(
+                "Unable to update broadcast status message for broadcast_id=%s", broadcast_id
+            )
+
+
+async def resume_broadcasts(application: Application) -> None:
+    """Resume unfinished broadcasts after a process restart."""
+    for row in db_pending_broadcasts():
+        try:
+            targets = json.loads(row["targets_json"] or "[]")
+            if not isinstance(targets, list):
+                raise ValueError("Invalid broadcast target list")
+            await run_broadcast(
+                application.bot,
+                int(row["id"]),
+                str(row["message"] or ""),
+                targets,
+                int(row["last_index"] or 0),
+                int(row["sent_count"] or 0),
+                int(row["fail_count"] or 0),
+                source_chat_id=row["source_chat_id"],
+                source_message_id=row["source_message_id"],
+                delete_after_minutes=int(row["delete_after_minutes"] or 0),
+                blocked_count=int(row["blocked_count"] or 0),
+            )
+        except Exception:
+            logger.exception("Unable to resume broadcast_id=%s", row["id"])
+
+
+async def is_subscribed(bot, user_id: int) -> bool:
+    if user_id in ADMIN_IDS:
+        return True
+    if not CHANNEL_ID:
+        return True
+    try:
+        member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
+        return member.status in ("member", "creator", "administrator")
+    except TelegramError:
+        logger.exception("Unable to check channel membership for user_id=%s", user_id)
+        return False
+
+
+def admin_only(func):
+    @wraps(func)
+    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not update.effective_user:
+            logger.warning("Rejected admin command without an effective user")
+            return
+        uid = update.effective_user.id
+        if uid not in ADMIN_IDS:
+            return
+        return await func(update, context)
+
+    return wrapper
+
+
+async def safe_send(bot, chat_id, **kwargs):
+    try:
+        return await bot.send_message(chat_id=chat_id, **kwargs)
+    except TelegramError:
+        logger.exception("Telegram send failed for chat_id=%s", chat_id)
+        return None
+
+
+def build_channels_keyboard(include_back: bool = False) -> InlineKeyboardMarkup:
+    """يبني لوحة مفاتيح القنوات العامة مع زر الاشتراك بالقنوات الخاصة"""
+    channels = load_public_channels()
+    kbd = []
+
+    if channels:
+        row = []
+        for ch in channels:
+            row.append(InlineKeyboardButton(ch["name"], url=ch["url"], style="danger"))
+            if len(row) == 3:
+                kbd.append(row)
+                row = []
+        if row:
+            kbd.append(row)
+
+    # حالة الاشتراك - أزرق
+    kbd.append(
+        [
+            InlineKeyboardButton(
+                "📋 حـالـة اشـتـراكـي 📋",
+                callback_data="subscription_status",
+                style="primary",
+            )
+        ]
+    )
+
+    # الاشتراك بالقنوات الخاصة المدفوعة - أخضر
+    kbd.append(
+        [
+            InlineKeyboardButton(
+                "🟢 الإشـتـراك الـكـامـل بـالـقـنـوات الـخـاصـة 🟢",
+                callback_data="private_sub",
+                style="success",
+            )
+        ]
+    )
+
+    # التواصل معنا - أزرق
+    kbd.append(
+        [
+            InlineKeyboardButton(
+                "💬 تـواصـل مـعـنـا 💬",
+                callback_data="support",
+            )
+        ]
+    )
+
+    if include_back:
+        kbd.append(
+            [
+                InlineKeyboardButton(
+                    BTNS.get("btn_back", "🔙 رجوع"),
+                    callback_data="main_menu",
+                )
+            ]
+        )
+
+    return InlineKeyboardMarkup(kbd)
+
+
+
+================================================
+FILE: handlers/monitoring.py
+================================================
+"""Capture and browse user messages independently of payment submissions."""
+
+from __future__ import annotations
+
+import datetime
+import logging
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import TelegramError
+from telegram.helpers import escape_markdown
+
+from config import ADMIN_IDS
+from database import (
+    db_count_logged_messages,
+    db_get_logged_message,
+    db_list_logged_messages,
+    db_log_message,
+)
+
+logger = logging.getLogger(__name__)
+PAGE_SIZE = 7
+MESSAGE_TYPE_LABELS = {
+    "text": "نص",
+    "forwarded": "رسالة معاد توجيهها",
+    "photo": "صورة",
+    "video": "فيديو",
+    "animation": "GIF",
+    "audio": "صوت",
+    "voice": "رسالة صوتية",
+    "video_note": "فيديو دائري",
+    "document": "ملف",
+    "sticker": "ملصق",
+    "contact": "جهة اتصال",
+    "location": "موقع",
+    "venue": "مكان",
+    "poll": "استطلاع",
+    "dice": "نرد/لعبة",
+    "unknown": "رسالة أخرى",
+}
+
+
+def message_kind(message) -> str:
+    if getattr(message, "text", None):
+        return "text"
+    if getattr(message, "caption", None) and not any(
+        getattr(message, attr, None)
+        for attr in ("photo", "video", "animation", "audio", "voice", "video_note", "document")
+    ):
+        return "text"
+    for attr in (
+        "photo",
+        "video",
+        "animation",
+        "audio",
+        "voice",
+        "video_note",
+        "document",
+        "sticker",
+        "contact",
+        "location",
+        "venue",
+        "poll",
+        "dice",
+    ):
+        if getattr(message, attr, None):
+            return attr
+    if getattr(message, "forward_origin", None):
+        return "forwarded"
+    return "unknown"
+
+
+def message_content(message) -> tuple[str, str]:
+    kind = message_kind(message)
+    content = str(getattr(message, "text", None) or getattr(message, "caption", None) or "").strip()
+    if not content:
+        content = f"[مرفق: {MESSAGE_TYPE_LABELS.get(kind, 'رسالة أخرى')}]"
+    return content, kind
+
+
+def _message_keyboard(user_id: int, banned: bool) -> InlineKeyboardMarkup:
+    ban_action = "unban" if banned else "ban"
+    ban_label = "🔓 رفع الحظر" if banned else "🚫 حظر المستخدم"
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("📝 الرد على المستخدم", callback_data=f"reply_to_{user_id}"),
+                InlineKeyboardButton(ban_label, callback_data=f"botban:{user_id}:{ban_action}"),
+            ]
+        ]
+    )
+
+
+async def _delete_source_message(message) -> None:
+    try:
+        await message.delete()
+    except TelegramError:
+        logger.info(
+            "Monitored user message was saved, but Telegram did not allow deletion", exc_info=True
+        )
+
+
+async def _copy_attachment_to_admins(update, context, user, kind: str) -> None:
+    message = getattr(update, "effective_message", None) or getattr(update, "message", None)
+    if kind in {"text", "forwarded", "unknown"} or message is None:
+        return
+    chat = update.effective_chat
+    if chat is None:
+        return
+    for admin_id in ADMIN_IDS:
+        try:
+            await context.bot.copy_message(
+                chat_id=admin_id,
+                from_chat_id=chat.id,
+                message_id=message.message_id,
+            )
+        except (TelegramError, AttributeError):
+            logger.info(
+                "Could not copy monitored attachment to admin_id=%s", admin_id, exc_info=True
+            )
+
+
+async def capture_user_message(
+    update,
+    context,
+    user,
+    *,
+    source: str = "general",
+    notify_admins: bool = True,
+    delete_original: bool = True,
+) -> int:
+    """Persist before forwarding/deleting. Payment handling must run before this function."""
+    message = getattr(update, "effective_message", None) or getattr(update, "message", None)
+    if message is None:
+        return 0
+    content, kind = message_content(message)
+    stored_type = f"{source}:{kind}" if source != "general" else kind
+    record_id = db_log_message(
+        int(user.id),
+        str(user.username or ""),
+        str(user.first_name or ""),
+        content,
+        stored_type,
+    )
+    if notify_admins:
+        safe_name = escape_markdown(user.first_name or "مستخدم", version=2)
+        safe_content = escape_markdown(content[:3000], version=2)
+        keyboard = _message_keyboard(int(user.id), False)
+        for admin_id in ADMIN_IDS:
+            try:
+                await context.bot.send_message(
+                    chat_id=admin_id,
+                    text=f"👁 *رسالة من:* {safe_name} — ID {user.id}\n💬 {safe_content}",
+                    reply_markup=keyboard,
+                    parse_mode="MarkdownV2",
+                )
+            except TelegramError:
+                logger.exception(
+                    "Unable to notify admin_id=%s about monitored message_id=%s",
+                    admin_id,
+                    record_id,
+                )
+        await _copy_attachment_to_admins(update, context, user, kind)
+    if delete_original and message is not None:
+        await _delete_source_message(message)
+    return record_id
+
+
+def _format_time(value: str) -> str:
+    try:
+        parsed = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+        return parsed.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError):
+        return str(value or "وقت غير معروف")
+
+
+def _short(value: str, limit: int = 110) -> str:
+    value = " ".join(str(value or "").split())
+    return value if len(value) <= limit else value[: limit - 1] + "…"
+
+
+def _monitoring_list_page(page: int, query: str = "") -> tuple[str, InlineKeyboardMarkup, int, int]:
+    query = str(query or "").strip()[:100]
+    total = db_count_logged_messages(query)
+    page_count = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = min(max(0, page), page_count - 1)
+    rows = db_list_logged_messages(PAGE_SIZE, page * PAGE_SIZE, query)
+    title = f"📥 الرسائل المراقبة — النتائج: {total}"
+    if query:
+        title += f"\nالبحث: {query}"
+    title += f"\nالصفحة {page + 1}/{page_count}"
+    lines = [title]
+    keyboard = [[InlineKeyboardButton("🔎 بحث", callback_data="adm_monitored:search")]]
+    if query:
+        keyboard.append([InlineKeyboardButton("🧹 مسح البحث", callback_data="adm_monitored:0")])
+    for row in rows:
+        name = str(row["first_name"] or "مستخدم")
+        kind = str(row["msg_type"] or "text").split(":")[-1]
+        label = MESSAGE_TYPE_LABELS.get(kind, kind)
+        lines.append(
+            f"\n#{row['id']} · {name} · ID {row['user_id']} · {label}\n"
+            f"{_format_time(row['created_at'])}\n{_short(row['message'])}"
+        )
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"عرض #{row['id']} — {name[:18]} ({row['user_id']})",
+                    callback_data=f"adm_monitored:view:{row['id']}:{page}",
+                )
+            ]
+        )
+    if not rows:
+        lines.append("\nلا توجد رسائل مطابقة." if query else "\nلا توجد رسائل محفوظة بعد.")
+    navigation = []
+    if page > 0:
+        action = f"adm_monitored:results:{page - 1}" if query else f"adm_monitored:{page - 1}"
+        navigation.append(InlineKeyboardButton("⬅️ السابق", callback_data=action))
+    if (page + 1) * PAGE_SIZE < total:
+        action = f"adm_monitored:results:{page + 1}" if query else f"adm_monitored:{page + 1}"
+        navigation.append(InlineKeyboardButton("التالي ➡️", callback_data=action))
+    if navigation:
+        keyboard.append(navigation)
+    keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")])
+    return "\n".join(lines), InlineKeyboardMarkup(keyboard), page, total
+
+
+async def handle_monitored_search_input(update, context, text: str) -> bool:
+    admin = update.effective_user
+    if (
+        not admin
+        or admin.id not in ADMIN_IDS
+        or context.user_data.get("admin_action") != "monitored_search"
+    ):
+        return False
+    query = str(text or "").strip()[:100]
+    if not query:
+        await update.effective_message.reply_text(
+            "أرسل كلمة أو جزءاً من الاسم/الرسالة أو معرّف المستخدم للبحث."
+        )
+        return True
+    context.user_data.pop("admin_action", None)
+    context.user_data["monitored_search"] = query
+    target = context.user_data.pop("monitored_search_view", None)
+    page_text, keyboard, _, _ = _monitoring_list_page(0, query)
+    if target:
+        try:
+            await context.bot.edit_message_text(
+                chat_id=int(target[0]),
+                message_id=int(target[1]),
+                text=page_text,
+                reply_markup=keyboard,
+            )
+            return True
+        except TelegramError:
+            logger.info("Could not replace monitored-search prompt", exc_info=True)
+    await update.effective_message.reply_text(page_text, reply_markup=keyboard)
+    return True
+
+
+async def handle_monitored_callback(update, context, data: str) -> None:
+    query = update.callback_query
+    admin = update.effective_user
+    if not admin or admin.id not in ADMIN_IDS:
+        await query.answer("هذا السجل مخصص للأدمن فقط.", show_alert=True)
+        return
+    parts = data.split(":")
+    try:
+        if data == "adm_monitored:search":
+            context.user_data["admin_action"] = "monitored_search"
+            context.user_data.pop("monitored_search", None)
+            message = query.message
+            context.user_data["monitored_search_view"] = (
+                getattr(message, "chat_id", admin.id),
+                getattr(message, "message_id", None),
+            )
+            await query.edit_message_text(
+                "🔎 أرسل كلمة أو جزءاً من الاسم أو نص الرسالة أو معرّف المستخدم للبحث.",
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("إلغاء والعودة للسجل", callback_data="adm_monitored:0")]]
+                ),
+            )
+            return
+        if len(parts) == 2 and parts[0] == "adm_monitored":
+            page = max(0, int(parts[1]))
+            if page == 0:
+                context.user_data.pop("monitored_search", None)
+            text, keyboard, _, _ = _monitoring_list_page(page, "")
+            await query.edit_message_text(text, reply_markup=keyboard)
+            return
+        if len(parts) == 3 and parts[:2] == ["adm_monitored", "results"]:
+            search = str(context.user_data.get("monitored_search") or "")
+            if not search:
+                await query.edit_message_text(
+                    "انتهى البحث السابق. افتح البحث من جديد.",
+                    reply_markup=InlineKeyboardMarkup(
+                        [[InlineKeyboardButton("🔎 بحث", callback_data="adm_monitored:search")]]
+                    ),
+                )
+                return
+            text, keyboard, _, _ = _monitoring_list_page(max(0, int(parts[2])), search)
+            await query.edit_message_text(text, reply_markup=keyboard)
+            return
+        if len(parts) == 4 and parts[:2] == ["adm_monitored", "view"]:
+            log_id, page = int(parts[2]), max(0, int(parts[3]))
+            row = db_get_logged_message(log_id)
+            if row is None:
+                await query.edit_message_text(
+                    "لم أجد الرسالة في السجل.",
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "🔙 الرسائل المراقبة", callback_data=f"adm_monitored:{page}"
+                                )
+                            ]
+                        ]
+                    ),
+                )
+                return
+            kind = str(row["msg_type"] or "text").split(":")[-1]
+            label = MESSAGE_TYPE_LABELS.get(kind, kind)
+            username = f"@{row['username']}" if row["username"] else "بدون يوزرنيم"
+            text = (
+                f"📥 رسالة مراقبة #{row['id']}\n"
+                f"المستخدم: {row['first_name'] or 'مستخدم'} ({username})\n"
+                f"ID: {row['user_id']}\nالنوع: {label}\n"
+                f"التاريخ: {_format_time(row['created_at'])}\n\n{str(row['message'] or '')[:3500]}"
+            )
+            search = str(context.user_data.get("monitored_search") or "")
+            back = f"adm_monitored:results:{page}" if search else f"adm_monitored:{page}"
+            await query.edit_message_text(
+                text,
+                reply_markup=InlineKeyboardMarkup(
+                    [
+                        [
+                            InlineKeyboardButton(
+                                "🔙 نتائج البحث" if search else "🔙 الرسائل المراقبة",
+                                callback_data=back,
+                            )
+                        ],
+                        [InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")],
+                    ]
+                ),
+            )
+            return
+    except (TypeError, ValueError):
+        pass
+    await query.edit_message_text(
+        "بيانات سجل الرسائل غير صالحة.",
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton("🔙 الرسائل المراقبة", callback_data="adm_monitored:0")]]
+        ),
+    )
+
+
+
+================================================
+FILE: handlers/payment.py
+================================================
+"""Payment submission, temporary Telegram payment links, and admin notices."""
+
+import hashlib
+import html
+import json
+import logging
+import math
+import secrets
+from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
+from urllib.parse import quote, urlparse
+from zoneinfo import ZoneInfo
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ParseMode
+from telegram.error import BadRequest, TelegramError
+from telegram.ext import ContextTypes
+from telegram.helpers import escape_markdown
+
+from config import ADMIN_IDS
+from database import (
+    MAX_TXID_LENGTH,
+    db_add_temporary_payment_message,
+    db_claim_temporary_payment_link,
+    db_clear_temporary_payment_messages,
+    db_create_temporary_payment_link,
+    db_expire_temporary_payment_link,
+    db_get_active_temporary_payment_for_user,
+    db_get_expired_temporary_payment_links,
+    db_get_payment_gateway_settings,
+    db_get_temporary_payment_link,
+    db_get_variable_payment_details,
+    db_find_user_id_by_username,
+    db_increment_temporary_payment_delete_attempts,
+    db_insert_payment_if_new,
+    db_insert_temporary_payment_if_new,
+    db_remove_temporary_payment_message,
+    db_set_payment_gateway_code,
+    db_set_payment_gateway_duration,
+    db_set_visa_payment_info,
+    db_set_payment_gateway_prices,
+    db_set_variable_payment_details,
+    db_set_variable_payment_url,
+    db_mark_temporary_payment_expiry_notice_sent,
+)
+from handlers.common import safe_send
+from locales import TEXT
+
+logger = logging.getLogger(__name__)
+
+
+class _SafeGatewayInputError(ValueError):
+    """Validation failure with a curated message safe to show to an admin."""
+
+
+GATEWAY_NAMES = {
+    "sham": "شام كاش",
+    "syriatel": "سيريتل كاش",
+    "visa": "فيزا أو ماستر كارد",
+}
+EXPIRED_PAYMENT_TEXT = (
+    "رابط الدفع هذا منتهي الصلاحية. تواصل مع الإدارة ليتم تزويدك بصفحة دفع جديدة.\n@VNBNV"
+)
+
+
+def _token_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _parse_payload(link: dict) -> dict:
+    try:
+        payload = json.loads(link.get("payload_json") or "{}")
+        return payload if isinstance(payload, dict) else {}
+    except (TypeError, json.JSONDecodeError):
+        return {}
+
+
+def _format_damascus_time(iso_time: str) -> str:
+    expires = datetime.fromisoformat(iso_time)
+    try:
+        local_time = expires.astimezone(ZoneInfo("Asia/Damascus"))
+        zone_name = "بتوقيت دمشق"
+    except Exception:
+        local_time = expires.astimezone(timezone.utc)
+        zone_name = "بتوقيت UTC"
+    return f"{local_time.strftime('%H:%M، %Y-%m-%d')} ({zone_name})"
+
+
+def _valid_https_url(value: str) -> bool:
+    parsed = urlparse(value)
+    return (
+        parsed.scheme == "https"
+        and bool(parsed.netloc)
+        and not parsed.username
+        and not parsed.password
+    )
+
+
+def format_payment_price(value) -> str:
+    """Format a stored numeric price without unnecessary decimal zeroes."""
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return str(value)
+    if not number.is_finite():
+        return str(value)
+    return format(number.normalize(), "f")
+
+
+def payment_price_summary(gateway: str, price_syp=None, price_usd=None) -> str:
+    """Return the customer-facing price line for the selected payment gateway."""
+    syp_value = int(str(price_syp or 0).replace(",", ""))
+    syp_text = f"{syp_value:,}" if syp_value > 0 else ""
+
+    try:
+        usd_value = Decimal(str(price_usd or 0))
+    except (InvalidOperation, TypeError, ValueError):
+        usd_value = Decimal(0)
+    usd_text = format_payment_price(usd_value) if usd_value > 0 else ""
+
+    if gateway == "sham":
+        if syp_text and usd_text:
+            return f"السعر: {usd_text}$ أو {syp_text} ل.س جديدة"
+        if syp_text:
+            return f"السعر: {syp_text} ل.س جديدة"
+        if usd_text:
+            return f"السعر: {usd_text}$"
+    elif gateway == "syriatel" and syp_text:
+        return f"السعر: {syp_text} ل.س"
+    elif gateway == "visa" and usd_text:
+        return f"السعر: {usd_text} دولار"
+    return ""
+
+
+def _parse_syp_price(value: str) -> int:
+    """Parse Syrian-pound amounts, allowing comma thousands separators."""
+    value = value.strip()
+    groups = value.split(",")
+    if len(groups) == 1:
+        if not value.isdigit():
+            raise _SafeGatewayInputError(
+                "اكتب سعر الليرة رقمًا صحيحًا، ويمكن استخدام الفاصلة مثل 100,000."
+            )
+    elif (
+        not 1 <= len(groups[0]) <= 3
+        or not groups[0].isdigit()
+        or any(len(group) != 3 or not group.isdigit() for group in groups[1:])
+    ):
+        raise _SafeGatewayInputError("تنسيق فاصلة سعر الليرة غير صحيح. مثال: 100,000")
+    return int("".join(groups))
+
+
+async def create_temporary_gateway_link(
+    bot, gateway: str
+) -> tuple[str | None, str | None, str | None]:
+    """Create an expiring start link. Returns (url, expires_at, error_ar)."""
+    if gateway not in GATEWAY_NAMES:
+        return None, None, "بوابة الدفع غير معروفة."
+    settings = db_get_payment_gateway_settings(gateway)
+    duration = int(settings.get("duration_minutes") or 10)
+    payload: dict[str, str] = {}
+    consume_visa_info = False
+
+    if gateway in ("sham", "syriatel"):
+        payment_code = str(settings.get("payment_code") or "").strip()
+        if not payment_code:
+            return None, None, "يجب ضبط كود الدفع لهذه البوابة أولًا."
+        payload["payment_code"] = payment_code
+        if int(settings.get("price_syp") or 0):
+            payload["price_syp"] = str(int(settings["price_syp"]))
+        if float(settings.get("price_usd") or 0):
+            payload["price_usd"] = str(settings["price_usd"])
+    else:
+        if not settings.get("visa_ready"):
+            return None, None, "يجب تحديث معلومات صفحة الدفع قبل إنشاء كل رابط فيزا."
+        label = str(settings.get("visa_label") or "").strip()
+        payment_url = str(settings.get("visa_url") or "").strip()
+        if not label or not _valid_https_url(payment_url):
+            return None, None, "معلومات صفحة الدفع غير صالحة. أعد تحديث الاسم والرابط الآمن."
+        payload.update({"visa_label": label, "visa_url": payment_url})
+        if float(settings.get("price_usd") or 0):
+            payload["price_usd"] = str(settings["price_usd"])
+        consume_visa_info = True
+
+    try:
+        bot_user = await bot.get_me()
+    except TelegramError:
+        logger.exception("Could not get bot username for temporary payment link")
+        return None, None, "تعذر إنشاء الرابط الآن. حاول مرة أخرى."
+    if not bot_user.username:
+        return None, None, "لا يملك البوت اسم مستخدم عامًا لإنشاء رابط Telegram."
+
+    token = secrets.token_urlsafe(24).rstrip("=")
+    digest = _token_digest(token)
+    try:
+        expires_at = db_create_temporary_payment_link(
+            digest,
+            gateway,
+            payload,
+            duration,
+            consume_visa_info=consume_visa_info,
+        )
+    except Exception:
+        logger.exception("Could not create temporary payment link")
+        return None, None, "تعذر حفظ الرابط. لم يتم إنشاء رابط صالح."
+    if not expires_at:
+        return None, None, "معلومات الفيزا استُخدمت أو لم تعد جاهزة. حدّثها ثم أنشئ الرابط من جديد."
+    return f"https://t.me/{bot_user.username}?start=pay_{token}", expires_at, None
+
+
+async def _edit_gateway_admin_prompt(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    action: dict,
+    text: str,
+    reply_markup: InlineKeyboardMarkup,
+) -> None:
+    """Update the existing payment-gateway prompt instead of sending a new message."""
+    chat_id = action.get("chat_id")
+    message_id = action.get("message_id")
+    if chat_id and message_id:
+        try:
+            await context.bot.edit_message_text(
+                chat_id=int(chat_id),
+                message_id=int(message_id),
+                text=text,
+                reply_markup=reply_markup,
+            )
+            return
+        except TelegramError:
+            logger.exception("Could not edit payment-gateway prompt in place")
+    if update.message:
+        await update.message.reply_text(text, reply_markup=reply_markup)
+
+
+async def _delete_gateway_admin_input(update: Update) -> None:
+    if not update.message:
+        return
+    try:
+        await update.message.delete()
+    except TelegramError:
+        logger.debug("Could not delete payment-gateway admin input", exc_info=True)
+
+
+async def process_payment_gateway_admin_input(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    text: str,
+) -> bool:
+    """Consume the admin's next message while editing a payment gateway setting."""
+    action = context.user_data.get("admin_action")
+    if not isinstance(action, dict):
+        return False
+    if action.get("type") == "payment_link_history_search":
+        gateway = str(action.get("gateway") or "")
+        status = str(action.get("status") or "all")
+        page = int(action.get("page") or 0)
+        term = text.strip()
+        if not term.isdigit() or len(term) > 20:
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=int(action.get("chat_id")),
+                    message_id=int(action.get("message_id")),
+                    text="أرسل رقم الرابط أو ID المستخدم بالأرقام فقط.",
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "🔙 رجوع للسجل",
+                                    callback_data=f"adm_pgh:{gateway}:{status}:{page}",
+                                )
+                            ]
+                        ]
+                    ),
+                )
+            except TelegramError:
+                logger.exception("Could not update payment-history search prompt")
+            await _delete_gateway_admin_input(update)
+            return True
+        context.user_data.setdefault("payment_link_history_search", {})[gateway] = term
+        context.user_data.pop("admin_action", None)
+        from handlers.admin import render_payment_link_history_message
+
+        await _delete_gateway_admin_input(update)
+        await render_payment_link_history_message(
+            context.bot,
+            int(action.get("chat_id")),
+            int(action.get("message_id")),
+            gateway,
+            status,
+            0,
+            term,
+        )
+        return True
+    if action.get("type") == "variable_details":
+        field = action.get("field")
+        try:
+            if field in {"text", "append_text"}:
+                message = update.message
+                content = message.text or message.caption or ""
+                entities = message.entities or message.caption_entities or []
+                if not content.strip():
+                    raise _SafeGatewayInputError("النص فارغ. أرسل رسالة نصية منسقة.")
+                entity_data = [entity.to_dict() for entity in entities]
+                if field == "append_text":
+                    current = db_get_variable_payment_details()
+                    current_text = str(current.get("text") or "")
+                    if current_text:
+                        prefix = current_text + "\n\n"
+                        offset_shift = len(prefix.encode("utf-16-le")) // 2
+                        entity_data = [dict(item) for item in current.get("entities", [])] + [
+                            {**entity.to_dict(), "offset": entity.offset + offset_shift}
+                            for entity in entities
+                        ]
+                        content = prefix + content
+                if len(content.encode("utf-16-le")) // 2 > 4096:
+                    raise _SafeGatewayInputError(
+                        "النص الكامل بعد الإضافة يتجاوز حد Telegram البالغ 4096 وحدة."
+                    )
+                db_set_variable_payment_details(content, entity_data)
+                confirmation = (
+                    "تمت إضافة النص الجديد أسفل النص السابق مع الحفاظ على التنسيق."
+                    if field == "append_text"
+                    else "تم حفظ النص مع تنسيقه وروابطه كما أرسلته في Telegram."
+                )
+                return_to = "adm_vd:text"
+            elif field == "url":
+                if not _valid_https_url(text.strip()):
+                    raise _SafeGatewayInputError("أرسل رابطًا صحيحًا يبدأ بـ https://")
+                db_set_variable_payment_url(text.strip())
+                confirmation = "تم تحديث رابط صفحة التفاصيل."
+                return_to = "adm_vd:url"
+            else:
+                raise _SafeGatewayInputError("نوع الإعداد غير معروف. أعد فتح صفحة التفاصيل.")
+        except ValueError as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, _SafeGatewayInputError)
+                else "تعذر التحقق من القيمة المدخلة؛ راجع الصيغة المطلوبة."
+            )
+            await update.message.reply_text(message)
+            return True
+        except Exception:
+            logger.exception("Could not save variable payment details")
+            await update.message.reply_text("تعذر الحفظ. لم يتم تغيير الإعداد السابق.")
+            return True
+        context.user_data.pop("admin_action", None)
+        await update.message.reply_text(
+            confirmation,
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("🔙 رجوع", callback_data=return_to)]]
+            ),
+        )
+        return True
+    if action.get("type") != "payment_gateway":
+        return False
+    gateway = str(action.get("gateway") or "")
+    field = str(action.get("field") or "")
+    if gateway not in GATEWAY_NAMES:
+        context.user_data.pop("admin_action", None)
+        await update.message.reply_text(
+            "انتهت جلسة إعداد بوابة الدفع. افتحها من لوحة الأدمن مجددًا."
+        )
+        return True
+
+    return_markup = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🔙 العودة إلى إعدادات البوابة", callback_data=f"adm_pg:{gateway}")]]
+    )
+
+    try:
+        value = text.strip()
+        if field == "send_recipient":
+            recipient = value
+            if recipient.startswith("@"):
+                recipient_id = db_find_user_id_by_username(recipient[1:])
+                if recipient_id is None:
+                    raise _SafeGatewayInputError(
+                        "لم أجد هذا اليوزرنيم في مستخدمي البوت. أرسل ID صحيحًا أو تأكد أن المستخدم بدأ البوت."
+                    )
+            else:
+                try:
+                    recipient_id = int(recipient)
+                    if recipient_id <= 0:
+                        raise ValueError
+                except ValueError:
+                    raise _SafeGatewayInputError("أرسل ID موجبًا أو @username صحيحًا.")
+            await context.bot.send_message(
+                chat_id=recipient_id,
+                text=gateway_customer_text(gateway, str(action.get("url") or "")),
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=True,
+            )
+            confirmation = f"تم إرسال رابط {GATEWAY_NAMES[gateway]} إلى المستخدم {recipient_id}."
+        elif field == "prices":
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            if gateway == "sham":
+                if len(lines) != 2:
+                    raise _SafeGatewayInputError(
+                        "أرسل سطرين: السعر بالليرة السورية أولًا، ثم السعر بالدولار."
+                    )
+                price_syp = _parse_syp_price(lines[0])
+                price_usd = float(Decimal(lines[1]))
+            elif gateway == "syriatel":
+                if len(lines) != 1:
+                    raise _SafeGatewayInputError("أرسل سعرًا واحدًا بالليرة السورية فقط.")
+                price_syp = int(lines[0])
+                price_usd = 0
+            else:
+                if len(lines) != 1:
+                    raise _SafeGatewayInputError("أرسل سعرًا واحدًا بالدولار فقط.")
+                price_syp = 0
+                price_usd = float(Decimal(lines[0]))
+            if not math.isfinite(price_usd) or price_syp < 0 or price_usd < 0:
+                raise _SafeGatewayInputError("الأسعار يجب أن تكون أرقامًا محدودة وصحيحة.")
+            if (gateway != "visa" and price_syp <= 0) or (gateway != "syriatel" and price_usd <= 0):
+                raise _SafeGatewayInputError("يجب أن تكون الأسعار أرقامًا أكبر من صفر.")
+            db_set_payment_gateway_prices(gateway, price_syp, price_usd)
+            confirmation = "تم حفظ الأسعار، وستظهر في روابط الدفع الجديدة."
+        elif field == "code":
+            db_set_payment_gateway_code(gateway, value, actor_id=update.effective_user.id)
+            confirmation = "تم تحديث كود الدفع. سيظهر في الروابط الجديدة فقط."
+        elif field == "duration":
+            minutes = int(value)
+            if not 1 <= minutes <= 1440:
+                raise _SafeGatewayInputError("أدخل عددًا من 1 إلى 1440 دقيقة.")
+            db_set_payment_gateway_duration(gateway, minutes, actor_id=update.effective_user.id)
+            confirmation = f"تم ضبط مدة الرابط الافتراضية على {minutes} دقيقة."
+        elif field == "visa_info":
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            if len(lines) != 2:
+                raise _SafeGatewayInputError(
+                    "أرسل سطرين فقط: الكلمة الظاهرة أولًا، ثم رابط صفحة الدفع HTTPS ثانيًا."
+                )
+            label, payment_url = lines
+            if len(label) > 64 or not _valid_https_url(payment_url):
+                raise _SafeGatewayInputError(
+                    "الكلمة لا تتجاوز 64 حرفًا، والرابط يجب أن يبدأ بـ https:// ويكون صالحًا."
+                )
+            db_set_visa_payment_info(label, payment_url, actor_id=update.effective_user.id)
+            confirmation = "تم تحديث معلومات صفحة الدفع. استخدم «إنشاء رابط» الآن؛ يلزم تحديثها من جديد قبل الرابط التالي."
+        else:
+            raise _SafeGatewayInputError("نوع الإعداد غير معروف. أعد فتح إدارة البوابة.")
+    except (ValueError, TypeError, InvalidOperation) as exc:
+        message = (
+            str(exc)
+            if isinstance(exc, _SafeGatewayInputError)
+            else "تعذر التحقق من القيمة المدخلة؛ راجع الصيغة والحدود المطلوبة."
+        )
+        await _edit_gateway_admin_prompt(
+            update,
+            context,
+            action,
+            f"⚠️ {message}\n\nأرسل القيمة الصحيحة أو اضغط رجوع.",
+            return_markup,
+        )
+        await _delete_gateway_admin_input(update)
+        return True
+    except Exception:
+        logger.exception("Failed to save payment gateway setting")
+        await _edit_gateway_admin_prompt(
+            update,
+            context,
+            action,
+            "تعذر حفظ الإعداد. لم يتغير الإعداد السابق؛ حاول مرة أخرى أو اضغط رجوع.",
+            return_markup,
+        )
+        await _delete_gateway_admin_input(update)
+        return True
+
+    context.user_data.pop("admin_action", None)
+    await _edit_gateway_admin_prompt(
+        update,
+        context,
+        action,
+        confirmation,
+        return_markup,
+    )
+    await _delete_gateway_admin_input(update)
+    return True
+
+
+def _payment_page_text(gateway: str, payload: dict, duration: int, expires_at: str) -> str:
+    expiry_text = _format_damascus_time(expires_at)
+    expires_utc = datetime.fromisoformat(expires_at).astimezone(timezone.utc)
+    remaining_seconds = max(0, (expires_utc - datetime.now(timezone.utc)).total_seconds())
+    remaining_minutes = max(1, math.ceil(remaining_seconds / 60))
+    text = f"<b>بيانات الدفع المؤقتة — {html.escape(GATEWAY_NAMES[gateway])}</b>\n\n"
+    if gateway in ("sham", "syriatel"):
+        code = html.escape(str(payload.get("payment_code") or ""))
+        text += (
+            "كود التحويل:\n"
+            f"<code>{code}</code>\n\n"
+            "اضغط على الكود لنسخه.\n\n"
+            "⚠️<b>تـــنـــبـــيـــه:</b>⚠️\n حساب الاستلام (كود التحويل بالأعلى) متغيّر باستمرار، وغير ثابت، ولانملكه، وكود التحويل يتغير بشكل آلي حسب الوسيط المتوفر.\n"
+            "وكود التحويل يتغير بشكل آلي حسب الوسيط المتوفر.\n"
+            "يتم الاستلام عن طريق منصة وساطة مالية، وبعد إدخالك لرقم عملية التحويل يتم تحويله لنا عملات رقمية بشكل آلي.\n"
+        )
+    else:
+        label = html.escape(str(payload.get("visa_label") or ""))
+        payment_url = html.escape(str(payload.get("visa_url") or ""), quote=True)
+        text += f'<b><a href="{payment_url}">{label}</a></b>'
+    text += (
+        f"\n\nصلاحية الاستلام عبر هذه الصفحة: {duration} دقيقة.\n"
+        f"الوقت المتبقي تقريبًا: {remaining_minutes} دقيقة.\n"
+        f"تنتهي في: <b>{html.escape(expiry_text)}</b>"
+    )
+    price_line = payment_price_summary(
+        gateway,
+        payload.get("price_syp"),
+        payload.get("price_usd"),
+    )
+    if price_line:
+        text += "\n\n<b>" + html.escape(price_line) + "</b>"
+    text += "\n\nبعد إتمام الدفع، أرسل رقم عملية التحويل هنا."
+    return text
+
+
+def gateway_share_text(gateway: str, url: str) -> str:
+    """Format the generated link shown to the admin."""
+    if gateway == "visa":
+        return f'<b><a href="{html.escape(url, quote=True)}">Pay Now</a></b>'
+    label = {
+        "sham": "الإشتراك عبر شام كاش",
+        "syriatel": "الإشتراك عبر سيريتل كاش",
+    }[gateway]
+    safe_url = html.escape(url, quote=True)
+    return f'<b>{html.escape(label)}</b>\n<a href="{safe_url}">{safe_url}</a>'
+
+
+def gateway_copy_text(gateway: str, url: str) -> str:
+    """Formatted, hidden-link message prepared for an admin to forward or copy."""
+    if gateway == "visa":
+        label = "الإشتراك والدفع"
+    elif gateway == "sham":
+        label = "الإشتراك عبر شام كاش"
+    elif gateway == "syriatel":
+        label = "الإشتراك عبر سيريتل كاش"
+    else:
+        raise ValueError("Unknown payment gateway")
+    return f'<b><a href="{html.escape(url, quote=True)}">{html.escape(label)}</a></b>'
+
+
+def gateway_customer_text(gateway: str, url: str) -> str:
+    """Hide the temporary URL behind the bold gateway label sent to a user."""
+    if gateway == "visa":
+        return f'<b><a href="{html.escape(url, quote=True)}">Pay Now</a></b>'
+    label = {
+        "sham": "الإشتراك عبر شام كاش",
+        "syriatel": "الإشتراك عبر سيريتل كاش",
+    }[gateway]
+    return f'<b><a href="{html.escape(url, quote=True)}">{html.escape(label)}</a></b>'
+
+
+def telegram_share_url(gateway: str, url: str) -> str:
+    if gateway == "visa":
+        label = "Pay Now"
+        return f"https://t.me/share/url?url={quote(url, safe='')}&text={quote(label)}"
+    label = {
+        "sham": "الإشتراك عبر شام كاش",
+        "syriatel": "الإشتراك عبر سيريتل كاش",
+    }[gateway]
+    # Telegram adds the `url` parameter to the prepared share message itself.
+    text = label
+    return f"https://t.me/share/url?url={quote(url, safe='')}&text={quote(text)}"
+
+
+async def _delete_start_message(update: Update) -> None:
+    if update.message:
+        try:
+            await update.message.delete()
+        except TelegramError:
+            logger.debug("Could not delete temporary-payment start command", exc_info=True)
+
+
+def _clear_user_payment_state(user_data: dict, token_hash: str | None = None) -> None:
+    active_token = user_data.get("temporary_payment_token")
+    if token_hash is not None and active_token != token_hash:
+        return
+    user_data["waiting_code"] = False
+    user_data.pop("temporary_payment_token", None)
+    user_data.pop("pay_method", None)
+    user_data.pop("sub_type", None)
+
+
+async def handle_temporary_payment_start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    start_payload: str,
+) -> bool:
+    """Render a private payment page for a pay_<token> deep-link payload."""
+    if not start_payload.startswith("pay_"):
+        return False
+    await _delete_start_message(update)
+    user = update.effective_user
+    if not user or not update.effective_chat or update.effective_chat.type != "private":
+        return True
+
+    token = start_payload[4:]
+    if not token:
+        await context.bot.send_message(user.id, EXPIRED_PAYMENT_TEXT)
+        return True
+    token_hash = _token_digest(token)
+    link, status = db_claim_temporary_payment_link(token_hash, user.id)
+    if status == "missing" or status == "expired":
+        if link:
+            await _expire_payment_record(context.bot, link, send_notice=False)
+        _clear_user_payment_state(context.user_data)
+        await context.bot.send_message(user.id, EXPIRED_PAYMENT_TEXT)
+        if (
+            link
+            and int(link.get("claimed_user_id") or 0) == int(user.id)
+            and not link.get("payment_id")
+        ):
+            db_mark_temporary_payment_expiry_notice_sent(token_hash)
+        return True
+    if status == "claimed_other":
+        await context.bot.send_message(
+            user.id,
+            "هذا الرابط مخصص لمستخدم آخر. تواصل مع الأدمن @VNBNV للحصول على رابط دفع جديد.",
+        )
+        return True
+    if status == "submitted":
+        await context.bot.send_message(
+            user.id,
+            "تم استلام رقم العملية لهذا الرابط بالفعل. انتظر مراجعة طلب الدفع.",
+        )
+        return True
+    if not link:
+        await context.bot.send_message(user.id, EXPIRED_PAYMENT_TEXT)
+        return True
+
+    gateway = str(link["gateway"])
+    payload = _parse_payload(link)
+    if gateway not in GATEWAY_NAMES or not payload:
+        logger.error("Temporary payment link has invalid payload: %s", token_hash)
+        await context.bot.send_message(user.id, EXPIRED_PAYMENT_TEXT)
+        return True
+
+    context.user_data["waiting_code"] = True
+    context.user_data["temporary_payment_token"] = token_hash
+    context.user_data["pay_method"] = GATEWAY_NAMES[gateway]
+    context.user_data["sub_type"] = "VIP"
+    sent = await context.bot.send_message(
+        chat_id=user.id,
+        text=_payment_page_text(
+            gateway,
+            payload,
+            int(link["duration_minutes"]),
+            str(link["expires_at"]),
+        ),
+        parse_mode=ParseMode.HTML,
+        disable_web_page_preview=True,
+    )
+    db_add_temporary_payment_message(token_hash, sent.message_id)
+    return True
+
+
+async def _delete_temporary_payment_messages(bot, token_hash: str, user_id: int) -> None:
+    """Delete all stored payment-detail messages for this user and link."""
+    current = db_get_temporary_payment_link(token_hash) or {}
+    try:
+        message_ids = json.loads(current.get("payment_message_ids_json") or "[]")
+    except (TypeError, json.JSONDecodeError):
+        message_ids = []
+    for message_id in message_ids:
+        try:
+            await bot.delete_message(chat_id=int(user_id), message_id=int(message_id))
+            db_remove_temporary_payment_message(token_hash, int(message_id))
+        except BadRequest as exc:
+            if "message to delete not found" in str(exc).lower():
+                db_remove_temporary_payment_message(token_hash, int(message_id))
+            else:
+                logger.info(
+                    "Could not delete payment details for user=%s message=%s",
+                    user_id,
+                    message_id,
+                    exc_info=True,
+                )
+        except TelegramError:
+            logger.info(
+                "Could not delete payment details for user=%s message=%s",
+                user_id,
+                message_id,
+                exc_info=True,
+            )
+
+
+async def _expire_payment_record(bot, link: dict, *, send_notice: bool = True) -> bool:
+    token_hash = str(link["token_hash"])
+    db_expire_temporary_payment_link(token_hash)
+    user_id = link.get("claimed_user_id")
+
+    if user_id:
+        await _delete_temporary_payment_messages(bot, token_hash, int(user_id))
+
+    current = db_get_temporary_payment_link(token_hash) or {}
+    try:
+        remaining = json.loads(current.get("payment_message_ids_json") or "[]")
+    except (TypeError, json.JSONDecodeError):
+        remaining = []
+
+    if remaining:
+        attempts = db_increment_temporary_payment_delete_attempts(token_hash)
+        if attempts >= 20:
+            logger.error(
+                "Stopping payment-message deletion retries after 20 attempts for token hash %s",
+                token_hash,
+            )
+            db_clear_temporary_payment_messages(token_hash)
+
+    if send_notice and user_id and not link.get("payment_id"):
+        if current.get("expiry_notice_sent"):
+            return True
+
+        try:
+            await bot.send_message(
+                chat_id=int(user_id),
+                text=EXPIRED_PAYMENT_TEXT,
+            )
+            db_mark_temporary_payment_expiry_notice_sent(token_hash)
+            return True
+        except TelegramError:
+            logger.info(
+                "Could not send payment-expired notice to user=%s",
+                user_id,
+                exc_info=True,
+            )
+
+    return False
+
+
+async def cleanup_expired_payment_links(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Delete expired payment-detail messages and erase temporary secret payloads."""
+    for link in db_get_expired_temporary_payment_links():
+        token_hash = str(link["token_hash"])
+        user_id = link.get("claimed_user_id")
+        await _expire_payment_record(context.bot, link)
+        if user_id:
+            user_data = context.application.user_data.get(int(user_id))
+            if user_data is not None:
+                _clear_user_payment_state(user_data, token_hash)
+
+
+def restore_temporary_payment_session(context: ContextTypes.DEFAULT_TYPE, user_id: int) -> bool:
+    """Restore the pending transaction-code step after a bot restart."""
+    if context.user_data.get("temporary_payment_token"):
+        return True
+    link = db_get_active_temporary_payment_for_user(user_id)
+    if not link:
+        return False
+    context.user_data["temporary_payment_token"] = str(link["token_hash"])
+    context.user_data["waiting_code"] = True
+    context.user_data["pay_method"] = GATEWAY_NAMES.get(link["gateway"], "دفع مؤقت")
+    context.user_data["sub_type"] = "VIP"
+    return True
+
+
+async def process_payment_submission(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    user,
+    text: str,
+) -> bool:
+    """Handle a submitted transaction code; return whether the message was consumed."""
+    token_hash = context.user_data.get("temporary_payment_token")
+    if not token_hash and not context.user_data.get("waiting_code"):
+        restore_temporary_payment_session(context, user.id)
+        token_hash = context.user_data.get("temporary_payment_token")
+    if not context.user_data.get("waiting_code"):
+        return False
+
+    if not text.strip() or len(text.strip()) > MAX_TXID_LENGTH:
+        await update.message.reply_text(
+            f"رقم العملية غير صالح. أرسله كنص لا يتجاوز {MAX_TXID_LENGTH} حرفًا."
+        )
+        return True
+
+    sub_type = context.user_data.get("sub_type", "VIP")
+    pay_method = context.user_data.get("pay_method", "unknown")
+    try:
+        if token_hash:
+            pay_id, duplicate, expired = db_insert_temporary_payment_if_new(
+                str(token_hash), user.id, sub_type, pay_method, text
+            )
+            if expired:
+                _clear_user_payment_state(context.user_data, str(token_hash))
+                link = db_get_temporary_payment_link(str(token_hash))
+                notice_sent = False
+                if link:
+                    notice_sent = await _expire_payment_record(context.bot, link)
+                if not notice_sent:
+                    await update.message.reply_text(EXPIRED_PAYMENT_TEXT)
+                try:
+                    await update.message.delete()
+                except TelegramError:
+                    pass
+                return True
+        else:
+            pay_id, duplicate = db_insert_payment_if_new(user.id, sub_type, pay_method, text)
+    except Exception:
+        logger.exception("Unable to record payment from user_id=%s", user.id)
+        await update.message.reply_text(
+            "تعذر تسجيل طلب الدفع الآن. حاول لاحقًا أو تواصل مع الأدمن @VNBNV."
+        )
+        return True
+
+    if duplicate:
+        await update.message.reply_text(
+            "رقم العملية هذا مسجل مسبقًا. تحقق من الرقم وأرسل رقم العملية الصحيح."
+        )
+        return True
+    if pay_id is None:
+        await update.message.reply_text("تعذر إنشاء طلب الدفع. تواصل مع الأدمن @VNBNV.")
+        return True
+
+    if token_hash:
+        try:
+            await _delete_temporary_payment_messages(
+                context.bot,
+                str(token_hash),
+                int(user.id),
+            )
+        except Exception:
+            logger.exception(
+                "Payment was recorded but its detail message could not be deleted immediately"
+            )
+    context.user_data["last_payment_txid_hash"] = hashlib.sha256(
+        text.strip().casefold().encode("utf-8")
+    ).hexdigest()
+    context.user_data["waiting_code"] = False
+    context.user_data.pop("temporary_payment_token", None)
+    await update.message.reply_text(TEXT["payment_received"])
+    try:
+        await update.message.delete()
+    except TelegramError:
+        logger.debug("Could not remove submitted transaction number from chat", exc_info=True)
+
+    kbd = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "✅ قبول", callback_data=f"adm_pay_ok:{pay_id}:{user.id}:notice"
+                ),
+                InlineKeyboardButton(
+                    "❌ رفض", callback_data=f"adm_pay_no:{pay_id}:{user.id}:notice"
+                ),
+            ]
+        ]
+    )
+    for aid in ADMIN_IDS:
+        await safe_send(
+            context.bot,
+            aid,
+            text=f"🔔 *طلب دفع جديد!*\n"
+            f"👤 {escape_markdown(user.first_name or '')}\n"
+            f"🆔 `{user.id}`\n"
+            f"💎 {escape_markdown(sub_type)}\n"
+            f"💳 {escape_markdown(pay_method)}\n"
+            f"🔑 `{escape_markdown(text.strip())}`",
+            reply_markup=kbd,
+            parse_mode=ParseMode.MARKDOWN,
+        )
+    return True
+
+
+async def cleanup_expired_payment_links_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    try:
+        await cleanup_expired_payment_links(context)
+    except Exception:
+        logger.exception("Temporary payment-link cleanup job failed")
+
+
+
+================================================
+FILE: handlers/referrals.py
+================================================
+"""Invitation referrals tracked from Telegram channel membership updates."""
+
+import asyncio
+import logging
+from html import escape
+from telegram import CopyTextButton, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import BadRequest, TelegramError
+import database as db
+
+logger = logging.getLogger(__name__)
+
+
+REFERRAL_START_PAYLOAD = "free_referrals"
+_invite_creation_lock = asyncio.Lock()
+
+
+def _keyboard(
+    user_id: int,
+    settings: dict,
+    invite: str | None = None,
+):
+    rows = []
+    if invite:
+        rows.append(
+            [InlineKeyboardButton("📋 نسخ رابط الدعوة", copy_text=CopyTextButton(text=invite))]
+        )
+        share_text = f"🎁 انضم إلى القناة عبر رابط الدعوة الخاص بي:\n{invite}"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    "📤 نسخ بطاقة المشاركة", copy_text=CopyTextButton(text=share_text)
+                )
+            ]
+        )
+    elif settings.get("enabled") and settings.get("channel_id"):
+        rows.append([InlineKeyboardButton("🔗 إنشاء رابط الدعوة", callback_data="ref:create")])
+    rows += [
+        [InlineKeyboardButton("🎁 طلب اشتراك مجاني", callback_data="ref:request")],
+        [InlineKeyboardButton("📋 تفاصيل إحالاتي", callback_data="ref:details:0")],
+        [InlineKeyboardButton("ℹ️ كيف تُحتسب الإحالة؟", callback_data="ref:explain")],
+        [InlineKeyboardButton("🔄 تحديث", callback_data="ref:refresh")],
+    ]
+    return InlineKeyboardMarkup(rows)
+
+
+def referral_view(user_id: int):
+    settings = db.db_get_referral_settings()
+    stats = db.db_referral_stats(user_id)
+    enabled = bool(settings["enabled"] and settings["channel_id"])
+    text = "🎁 <b>اشتراك مجاني بالدعوات</b>\n\n"
+    if not enabled:
+        return text + "النظام غير متاح حاليًا. سيظهر الرابط بعد تفعيله من الإدارة.", _keyboard(
+            user_id, settings
+        )
+    required = int(settings["points_required"])
+    text += (
+        f"المحتسبة: <b>{stats['counted']}</b>\nبانتظار قبول أدمن القناة: <b>{stats['pending']}</b>\n"
+        f"الملغاة: <b>{stats['revoked']}</b>\nالمطلوب: <b>{required}</b>\n"
+        f"المتبقي: <b>{max(0, required - stats['available'])}</b>\n\n"
+        "بعد الوصول للرقم المطلوب، أرسل طلب الاشتراك المجاني. يبدأ التفعيل بعد مراجعة الإدارة والموافقة على الطلب."
+    )
+    invite = db.db_get_user_invite_link(user_id, int(settings["channel_id"]))
+    if invite:
+        text = (
+            "🎁 <b>اشتراك مجاني بالدعوات</b>\n\n"
+            f"🔗 <b>رابط دعوتك:</b>\n<code>{escape(str(invite['invite_link']))}</code>\n\n"
+            + text.removeprefix("🎁 <b>اشتراك مجاني بالدعوات</b>\n\n")
+        )
+    return text, _keyboard(
+        user_id,
+        settings,
+        invite["invite_link"] if invite else None,
+    )
+
+
+def _referral_explanation_view():
+    settings = db.db_get_referral_settings()
+    text = (
+        "ℹ️ <b>كيف يعمل الاشتراك المجاني بالدعوات؟</b>\n\n"
+        "1. أنشئ رابطك وشاركه بنفسك؛ لا تُحتسب نقطة عند النسخ أو المشاركة.\n"
+        "2. يرسل المدعو طلب انضمام إلى القناة.\n"
+        f"3. يقبل أي أدمن في القناة الطلب؛ تبدأ فترة التحقق.\n"
+        "4. بعد انتهاء التحقق يفحص البوت بقاء المدعو؛ عند بقائه تُحتسب الإحالة.\n"
+        "5. تُلغى الإحالة إذا لم يكتمل الانضمام أو غادر المدعو.\n\n"
+        "تغيير قناة الدعوات لا يحذف الإحالات أو النقاط القديمة؛ الروابط الجديدة تخص القناة الحالية."
+    )
+    return text, InlineKeyboardMarkup(
+        [[InlineKeyboardButton("🔙 العودة إلى الإحالات", callback_data="ref:refresh")]]
+    )
+
+
+def _referral_details_view(user_id: int, page: int = 0):
+    page_size = 8
+    total = db.db_count_user_referrals(user_id)
+    page_count = max(1, (total + page_size - 1) // page_size)
+    page = max(0, min(int(page), page_count - 1))
+    referrals = db.db_list_user_referrals(user_id, page_size, page * page_size)
+    labels = {
+        "join_requested": "بانتظار قبول أدمن القناة",
+        "counted": "محتسبة",
+        "revoked": "ملغاة",
+        "rejected": "مرفوضة",
+    }
+    text = (
+        "📋 <b>تفاصيل إحالاتي</b>\n\n"
+        "لا تُحتسب النقطة عند فتح الرابط أو إرسال الطلب؛ تبدأ فترة التحقق بعد قبول أي أدمن للقناة، ثم تُحتسب عند اكتمالها وبقاء العضو.\n\n"
+    )
+    if not referrals:
+        text += "لا توجد إحالات مسجلة بعد."
+    else:
+        for row in referrals:
+            text += (
+                f"<b>إحالة #{int(row['id'])}</b> — {escape(labels.get(row['status'], row['status']))}\n"
+                f"تاريخ الطلب: {escape(str(row['requested_at']))}\n"
+                f"آخر حالة: {escape(str(row['counted_at'] or row['revoked_at'] or row['approved_at'] or '—'))}\n\n"
+            )
+    nav = []
+    if page:
+        nav.append(InlineKeyboardButton("⬅️ السابق", callback_data=f"ref:details:{page - 1}"))
+    if page + 1 < page_count:
+        nav.append(InlineKeyboardButton("التالي ➡️", callback_data=f"ref:details:{page + 1}"))
+    rows = [nav] if nav else []
+    rows.append([InlineKeyboardButton("🔙 الاشتراك المجاني بالدعوات", callback_data="ref:refresh")])
+    return text, InlineKeyboardMarkup(rows)
+
+
+async def show_referrals(update, context):
+    text, markup = referral_view(update.effective_user.id)
+    query = update.callback_query
+    if query:
+        try:
+            await query.edit_message_text(
+                text, reply_markup=markup, parse_mode="HTML", disable_web_page_preview=True
+            )
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+            logger.info("Referral view was already displayed")
+    else:
+        await update.message.reply_text(
+            text, reply_markup=markup, parse_mode="HTML", disable_web_page_preview=True
+        )
+
+
+async def handle_referral_admin_input(update, context, text: str) -> bool:
+    action = str(context.user_data.get("admin_action") or "")
+    if not action.startswith("referral_setting:"):
+        return False
+    setting = action.split(":", 1)[1]
+    try:
+        value = int(str(text).strip())
+        bounds = {
+            "count_hours": (1, 720),
+            "points_required": (1, 100000),
+            "free_duration_days": (1, 3650),
+        }
+        minimum, maximum = bounds[setting]
+        if not minimum <= value <= maximum:
+            raise ValueError
+        db.db_set_referral_settings(**{setting: value}, actor_id=update.effective_user.id)
+    except (KeyError, TypeError, ValueError):
+        await update.message.reply_text(
+            "القيمة غير صالحة أو خارج النطاق المسموح. أعد المحاولة أو اضغط إلغاء."
+        )
+        return True
+    context.user_data.pop("admin_action", None)
+    await update.message.reply_text(
+        "✅ تم حفظ إعداد نظام الدعوات.",
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton("🎁 فتح إدارة الدعوات", callback_data="adm_referrals")]]
+        ),
+    )
+    return True
+
+
+async def create_invite(update, context):
+    settings = db.db_get_referral_settings()
+    cid = settings.get("channel_id")
+    if not settings.get("enabled") or not cid:
+        await show_referrals(update, context)
+        return
+    async with _invite_creation_lock:
+        existing = db.db_get_user_invite_link(update.effective_user.id, int(cid))
+        if existing:
+            await update.callback_query.answer("الرابط موجود لديك بالفعل.")
+            await show_referrals(update, context)
+            return
+        created_link = ""
+        try:
+            created = await context.bot.create_chat_invite_link(
+                chat_id=int(cid), name=f"ref-{update.effective_user.id}", creates_join_request=True
+            )
+            created_link = getattr(created, "invite_link", "")
+            if not created_link:
+                raise RuntimeError("Telegram returned no invite link")
+            saved = db.db_create_user_invite_link(update.effective_user.id, int(cid), created_link)
+            if not saved or str(saved["invite_link"]) != created_link:
+                try:
+                    await context.bot.revoke_chat_invite_link(
+                        chat_id=int(cid), invite_link=created_link
+                    )
+                except TelegramError:
+                    logger.exception("Could not revoke an unlinked duplicate referral invite")
+                await update.callback_query.answer("الرابط موجود لديك بالفعل.")
+                await show_referrals(update, context)
+                return
+        except Exception:
+            if created_link:
+                try:
+                    await context.bot.revoke_chat_invite_link(
+                        chat_id=int(cid), invite_link=created_link
+                    )
+                except TelegramError:
+                    logger.exception("Could not revoke referral invite after local save failure")
+            logger.exception("Referral invite creation failed for channel_id=%s", cid)
+            await update.callback_query.answer(
+                "تعذر إنشاء الرابط أو حفظه؛ لم يُعرض رابط غير محفوظ.", show_alert=True
+            )
+            return
+    await update.callback_query.answer("✅ تم إنشاء رابط الدعوة وحفظه.")
+    await show_referrals(update, context)
+
+
+async def handle_chat_member_update(update, context):
+    """Create a referral and start verification after an admin accepts the request."""
+    change = update.chat_member
+    if not change or change.chat.type not in ("channel", "supergroup"):
+        return
+    new_member = change.new_chat_member
+    if new_member.status not in {"member", "administrator", "creator"}:
+        return
+    old_member = change.old_chat_member
+    if old_member and old_member.status in {"member", "administrator", "creator"}:
+        return
+    invite = getattr(change, "invite_link", None)
+    invite_link = getattr(invite, "invite_link", None) if invite else None
+    if not invite_link:
+        return
+    with db.db_lock:
+        referral_link = (
+            db.get_db()
+            .execute(
+                "SELECT referrer_user_id FROM referral_invite_links "
+                "WHERE invite_link=? AND channel_id=? AND status='active'",
+                (invite_link, int(change.chat.id)),
+            )
+            .fetchone()
+        )
+    if not referral_link or int(referral_link["referrer_user_id"]) == int(new_member.user.id):
+        return
+    inserted, referral = db.db_create_referral_join_request(
+        int(referral_link["referrer_user_id"]),
+        int(new_member.user.id),
+        int(change.chat.id),
+        invite_link,
+    )
+    if referral and referral["status"] == "join_requested":
+        db.db_approve_referral(int(referral["id"]), 0)
+
+
+async def handle_referral_callback(update, context) -> bool:
+    query = update.callback_query
+    data = str(query.data or "")
+    if not data.startswith("ref:"):
+        return False
+    if data == "ref:view":
+        await query.answer("هذا الزر قديم. افتح صفحة الدعوات من جديد.", show_alert=True)
+        return True
+    if data == "ref:refresh":
+        await query.answer("✅ تم تحديث البيانات.")
+        await show_referrals(update, context)
+        return True
+    if data == "ref:explain":
+        text, markup = _referral_explanation_view()
+        await query.answer()
+        await query.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
+        return True
+    if data.startswith("ref:details:"):
+        try:
+            page = int(data.rsplit(":", 1)[1])
+        except ValueError:
+            page = 0
+        text, markup = _referral_details_view(update.effective_user.id, page)
+        await query.answer()
+        try:
+            await query.edit_message_text(text, reply_markup=markup, parse_mode="HTML")
+        except BadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+        return True
+    if data == "ref:create":
+        await create_invite(update, context)
+        return True
+    if data == "ref:request":
+        ok, row, reason = db.db_create_free_subscription_request(update.effective_user.id)
+        await query.answer("تم إرسال الطلب للإدارة." if ok else reason, show_alert=True)
+        if ok:
+            from config import ADMIN_IDS
+            for admin_id in ADMIN_IDS:
+                try:
+                    await context.bot.send_message(
+                        chat_id=admin_id,
+                        text=f"🎁 طلب اشتراك مجاني\nالمستخدم: <code>{row['user_id']}</code>\nالنقاط المحجوزة: {row['points_reserved']}\nالمدة: {row['duration_days']} يوم",
+                        parse_mode="HTML",
+                        reply_markup=InlineKeyboardMarkup(
+                            [[
+                                InlineKeyboardButton("✅ قبول", callback_data=f"ref:subapprove:{row['id']}"),
+                                InlineKeyboardButton("❌ رفض", callback_data=f"ref:subreject:{row['id']}"),
+                            ]]
+                        ),
+                    )
+                except TelegramError:
+                    logger.warning("Could not notify admin about free request")
+        return True
+    parts = data.split(":")
+    if len(parts) != 3 or update.effective_user.id not in __import__("config").ADMIN_IDS:
+        await query.answer("غير مصرح أو طلب غير صالح.", show_alert=True)
+        return True
+    try:
+        item_id = int(parts[2])
+    except ValueError:
+        await query.answer("طلب غير صالح.", show_alert=True)
+        return True
+    if parts[1] not in {"subapprove", "subreject"}:
+        await query.answer("هذا الزر لم يعد مستخدمًا؛ تتم الموافقة من أدمن القناة.", show_alert=True)
+        return True
+    approved = parts[1] == "subapprove"
+    if db.db_decide_free_subscription_request(item_id, update.effective_user.id, approved):
+        if approved:
+            row = db.db_get_free_subscription_request(item_id)
+            try:
+                if not row or row["status"] != "approved":
+                    raise RuntimeError("Approved subscription request was not found by id")
+                db.db_extend_subscription(int(row["user_id"]), update.effective_user.id, int(row["duration_days"]), "اشتراك مجاني بالدعوات")
+            except Exception:
+                logger.exception("Free subscription grant failed after approved claim")
+                db.db_revert_free_subscription_request(item_id, update.effective_user.id, "تعذر تفعيل الاشتراك بعد الموافقة، أُعيد الطلب للمراجعة.")
+                await query.answer("تعذر تفعيل الاشتراك؛ أُعيد الطلب إلى قائمة المعلّقة.", show_alert=True)
+                return True
+        await query.edit_message_text("✅ تمت معالجة طلب الاشتراك." if approved else "❌ تم رفض طلب الاشتراك.")
+    else:
+        await query.answer("الطلب عولج سابقًا أو لم تعد النقاط كافية.", show_alert=True)
+    return True
+
+
+async def referral_membership_check_job(context):
+    for row in db.db_list_due_referrals():
+        try:
+            member = await context.bot.get_chat_member(
+                chat_id=int(row["channel_id"]), user_id=int(row["referred_user_id"])
+            )
+            db.db_promote_due_referral(
+                int(row["id"]),
+                getattr(member, "status", "") in {"member", "administrator", "creator"},
+            )
+        except Exception:
+            logger.warning("Referral verification failed without changing state")
+    cursor_key = "referral_membership_cursor"
+    after_id = int(context.application.bot_data.get(cursor_key, 0) or 0)
+    counted_rows = db.db_list_active_counted_referrals(500, after_id)
+    if not counted_rows:
+        after_id = 0
+        counted_rows = db.db_list_active_counted_referrals(500, 0)
+    for row in counted_rows:
+        try:
+            member = await context.bot.get_chat_member(
+                chat_id=int(row["channel_id"]), user_id=int(row["referred_user_id"])
+            )
+            is_member = getattr(member, "status", "") in {"member", "administrator", "creator"}
+            is_member = is_member or bool(getattr(member, "is_member", False))
+            if not is_member:
+                db.db_revoke_referral_if_member_left(int(row["id"]))
+        except Exception:
+            logger.warning("Counted referral membership check failed without changing state")
+        finally:
+            after_id = int(row["id"])
+            context.application.bot_data[cursor_key] = after_id
+
+
+async def referral_channel_notification_job(context):
+    pending = db.db_list_referral_channel_notifications(50)
+    if not pending:
+        return
+    try:
+        bot_user = await context.bot.get_me()
+        if not bot_user.username:
+            return
+        entry_link = f"https://t.me/{bot_user.username}?start={REFERRAL_START_PAYLOAD}"
+    except TelegramError:
+        logger.warning("Could not build referral channel-change notification link")
+        return
+    for row in pending:
+        text = (
+            "📢 <b>تحديث نظام الاشتراك المجاني بالدعوات</b>\n\n"
+            "تم تحديث قناة الدعوات من قبل الإدارة.\n\n"
+            "تم الحفاظ على جميع نقاطك وإحالاتك السابقة دون تغيير.\n"
+            "عند فتح واجهة الاشتراك المجاني سيظهر لك رابط دعوتك الجديد للقناة الحالية.\n\n"
+            "لا تحتاج إلى اتخاذ أي إجراء بخصوص الإحالات السابقة."
+        )
+        try:
+            await context.bot.send_message(
+                chat_id=int(row["user_id"]),
+                text=text,
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton("🎁 فتح الاشتراك المجاني بالدعوات", url=entry_link)]]
+                ),
+                parse_mode="HTML",
+                disable_web_page_preview=True,
+            )
+        except TelegramError:
+            logger.warning(
+                "Could not send referral channel-change notification to user_id=%s",
+                row["user_id"],
+            )
+            continue
+        db.db_mark_referral_channel_notification_sent(row["change_id"], row["user_id"])
+
+
+
+================================================
+FILE: handlers/support.py
+================================================
+"""Persistent support conversations whose existing Telegram message is refreshed in place."""
+
+from __future__ import annotations
+
+import datetime
+import logging
+from html import escape
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import BadRequest, TelegramError
+
+from config import ADMIN_IDS
+from database import (
+    db_add_support_conversation_message,
+    db_clear_support_input_mode,
+    db_count_support_conversations,
+    db_get_or_create_support_conversation,
+    db_get_pending_support_input,
+    db_get_support_conversation,
+    db_get_support_conversation_messages,
+    db_get_support_conversation_view,
+    db_get_support_conversation_notification,
+    db_list_support_conversation_notifications,
+    db_list_support_conversation_views,
+    db_list_support_conversations,
+    db_set_support_conversation_notification,
+    db_delete_support_conversation_notification,
+    db_set_support_conversation_view,
+)
+from handlers.monitoring import capture_user_message, message_content, _copy_attachment_to_admins
+
+logger = logging.getLogger(__name__)
+PAGE_SIZE = 6
+TRANSCRIPT_LIMIT = 3400
+
+
+def format_conversation_time(value: str) -> str:
+    try:
+        parsed = datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+        return parsed.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError):
+        return str(value or "وقت غير معروف")
+
+
+def conversation_transcript_pages(messages, viewer_role: str = "admin") -> list[str]:
+    blocks: list[str] = []
+    labels = (
+        {"user": "أنت", "admin": "🔰 الإدارة", "system": "النظام"}
+        if viewer_role == "user"
+        else {"user": "المستخدم", "admin": "🔰 الإدارة", "system": "النظام"}
+    )
+    body_limit = 2400
+    for row in messages:
+        sender_role = str(row["sender_role"])
+        role = escape(labels.get(sender_role, "مشارك"))
+        stamp = escape(format_conversation_time(row["created_at"]))
+        body = str(row["message"] or "(رسالة فارغة)")
+        chunks: list[str] = []
+        current = ""
+        escaped_length = 0
+        for char in body:
+            char_length = len(escape(char))
+            if current and escaped_length + char_length > body_limit:
+                chunks.append(current)
+                current = ""
+                escaped_length = 0
+            current += char
+            escaped_length += char_length
+        if current or not chunks:
+            chunks.append(current)
+        for index, chunk in enumerate(chunks):
+            suffix = " — متابعة" if index else ""
+            header = f"<b>{role}{suffix} | {stamp}</b>"
+            content = escape(chunk)
+            if sender_role == "admin":
+                content = f"<b>{content}</b>"
+                # Telegram blockquote styling gives admin replies a clear,
+                # bounded card-like treatment without changing the reply text.
+                blocks.append(f"<blockquote>{header}\n{content}</blockquote>")
+            else:
+                blocks.append(f"{header}\n{content}")
+    if not blocks:
+        return ["لا توجد رسائل بعد. أرسل رسالتك مباشرة هنا لبدء المحادثة."]
+    pages: list[str] = []
+    current = ""
+    for block in blocks:
+        candidate = f"{current}\n\n{block}" if current else block
+        if len(candidate) > TRANSCRIPT_LIMIT and current:
+            pages.append(current)
+            current = block
+        else:
+            current = candidate
+    if current:
+        pages.append(current)
+    return pages
+
+
+def _view_keyboard(
+    conversation_id: int, page: int, page_count: int, role: str, return_to: str = "main_menu"
+) -> InlineKeyboardMarkup:
+    keyboard = []
+    navigation = []
+    prefix = "conversation" if role == "user" else "adm_conversation"
+    if page > 0:
+        navigation.append(
+            InlineKeyboardButton(
+                "⬅️ الأقدم", callback_data=f"{prefix}:view:{conversation_id}:{page - 1}"
+            )
+        )
+    if page + 1 < page_count:
+        navigation.append(
+            InlineKeyboardButton(
+                "الأحدث ➡️", callback_data=f"{prefix}:view:{conversation_id}:{page + 1}"
+            )
+        )
+    if navigation:
+        keyboard.append(navigation)
+    if page_count > 1:
+        # Keep the number row compact on mobile while making nearby pages
+        # directly reachable for both users and admins.
+        window_size = min(5, page_count)
+        start_page = max(0, min(page - window_size // 2, page_count - window_size))
+        page_buttons = []
+        for page_index in range(start_page, start_page + window_size):
+            label = f"[{page_index + 1}]" if page_index == page else str(page_index + 1)
+            page_buttons.append(
+                InlineKeyboardButton(
+                    label,
+                    callback_data=f"{prefix}:view:{conversation_id}:{page_index}",
+                )
+            )
+        keyboard.append(page_buttons)
+    if role == "user":
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    "🔙 رجوع",
+                    callback_data=return_to
+                    if return_to in ("main_menu", "private_sub")
+                    else "main_menu",
+                )
+            ]
+        )
+    else:
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    "✍️ إرسال رد", callback_data=f"adm_conversation:send:{conversation_id}"
+                )
+            ]
+        )
+        keyboard.append(
+            [InlineKeyboardButton("📬 قائمة المحادثات", callback_data="adm_conversations:0")]
+        )
+        keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")])
+    return InlineKeyboardMarkup(keyboard)
+
+
+def _conversation_display(
+    conversation_id: int, messages, page: int, role: str, return_to: str = "main_menu"
+) -> tuple[str, InlineKeyboardMarkup, int]:
+    pages = conversation_transcript_pages(messages, role)
+    page = len(pages) - 1 if page < 0 else min(page, len(pages) - 1)
+    header = "المحادثة مع الدعم" if role == "user" else f"محادثة الدعم #{conversation_id}"
+    text = (
+        f"📬 <b>{escape(header)}</b>\n<b>  ⬤ اكـتـب رسـالـة ✍️ …</b>\n"
+        f"سجل الرسائل — الصفحة {page + 1}/{len(pages)}\n\n"
+        "ـ‏▬▬▬▬▬▬▬▬▬▬▬‏▬‏▬▬‏▬‏▬\n\n"
+        f"{pages[page]}"
+    )
+    return text, _view_keyboard(conversation_id, page, len(pages), role, return_to), page
+
+
+def _query_message_id(query) -> int | None:
+    return getattr(getattr(query, "message", None), "message_id", None)
+
+
+async def _show_user_conversation(
+    query, context, user, conversation_id: int, page: int = -1
+) -> None:
+    conversation = db_get_support_conversation(conversation_id)
+    if conversation is None or int(conversation["user_id"]) != int(user.id):
+        await query.edit_message_text(
+            "لم أجد محادثتك في سجلّك.",
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton("فتح المحادثة 📬", callback_data="support")],
+                    [InlineKeyboardButton("🔙 رجوع", callback_data="main_menu")],
+                ]
+            ),
+        )
+        return
+    messages = db_get_support_conversation_messages(conversation_id)
+    return_to = context.user_data.get("support_return_to", "main_menu")
+    text, keyboard, shown_page = _conversation_display(
+        conversation_id, messages, page, "user", return_to
+    )
+    try:
+        await query.edit_message_text(
+            text,
+            reply_markup=keyboard,
+            parse_mode="HTML",
+        )
+    except BadRequest as exc:
+        if "Message is not modified" not in str(exc):
+            raise
+    message_id = _query_message_id(query)
+    if message_id:
+        db_set_support_conversation_view(
+            conversation_id, "user", user.id, user.id, message_id, True
+        )
+
+
+async def start_support_conversation(update, context, user) -> None:
+    """Open support immediately from /start support deep links."""
+    context.user_data["support_return_to"] = "main_menu"
+    conversation = db_get_or_create_support_conversation(
+        user.id, user.username or "", user.first_name or ""
+    )
+    conversation_id = int(conversation["id"])
+    messages = db_get_support_conversation_messages(conversation_id)
+    text, keyboard, _ = _conversation_display(conversation_id, messages, -1, "user")
+    source_message = getattr(update, "effective_message", None) or getattr(update, "message", None)
+    if source_message is None:
+        return
+    try:
+        await source_message.delete()
+    except TelegramError:
+        logger.info(
+            "Could not delete /start support message for user_id=%s", user.id, exc_info=True
+        )
+    sent = await context.bot.send_message(
+        chat_id=user.id,
+        text=text,
+        reply_markup=keyboard,
+        parse_mode="HTML",
+    )
+    message_id = getattr(sent, "message_id", None)
+    if message_id:
+        db_set_support_conversation_view(
+            conversation_id, "user", user.id, user.id, message_id, True
+        )
+
+
+async def _show_admin_conversation(
+    query, context, admin, conversation_id: int, page: int = -1
+) -> None:
+    conversation = db_get_support_conversation(conversation_id)
+    if conversation is None:
+        await query.edit_message_text(
+            "لم أجد هذه المحادثة.",
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("📬 قائمة المحادثات", callback_data="adm_conversations:0")]]
+            ),
+        )
+        return
+    messages = db_get_support_conversation_messages(conversation_id)
+    text, keyboard, shown_page = _conversation_display(conversation_id, messages, page, "admin")
+    display_name = (
+        " ".join(
+            part
+            for part in (
+                str(conversation["first_name"] or ""),
+                ("@" + str(conversation["username"])) if conversation["username"] else "",
+            )
+            if part
+        )
+        or "مستخدم"
+    )
+    text = f"المستخدم: {escape(display_name)} — ID: {conversation['user_id']}\n" + text
+    await query.edit_message_text(text, reply_markup=keyboard, parse_mode="HTML")
+    message_id = _query_message_id(query)
+    if message_id:
+        db_set_support_conversation_view(
+            conversation_id, "admin", admin.id, admin.id, message_id, False
+        )
+
+
+async def _show_admin_conversations(query, page: int = 0, search: str = "") -> None:
+    page = max(0, page)
+    offset = page * PAGE_SIZE
+    total = db_count_support_conversations(search)
+    conversations = db_list_support_conversations(search, PAGE_SIZE, offset)
+    lines = [f"📬 محادثات الدعم — العدد: {total}"]
+    keyboard = []
+    for conversation in conversations:
+        role = str(conversation["last_sender_role"])
+        last_from = (
+            "آخر رسالة من المستخدم"
+            if role == "user"
+            else "آخر رد من الإدارة"
+            if role == "admin"
+            else "لم تبدأ الرسائل"
+        )
+        snippet = " ".join(str(conversation["last_message"] or "").split())[:100]
+        name = str(conversation["first_name"] or "مستخدم")
+        lines.append(
+            f"\n{name} — ID: {conversation['user_id']}\n"
+            f"{last_from} | {format_conversation_time(conversation['updated_at'])}\n"
+            f"{snippet}"
+        )
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"💬 {name[:24]} — {conversation['user_id']}",
+                    callback_data=f"adm_conversation:view:{conversation['id']}:-1",
+                )
+            ]
+        )
+    if not conversations:
+        lines.append("\nلا توجد محادثات حتى الآن.")
+    navigation = []
+    if page > 0:
+        navigation.append(
+            InlineKeyboardButton("⬅️ السابق", callback_data=f"adm_conversations:{page - 1}")
+        )
+    if (page + 1) * PAGE_SIZE < total:
+        navigation.append(
+            InlineKeyboardButton("التالي ➡️", callback_data=f"adm_conversations:{page + 1}")
+        )
+    if navigation:
+        keyboard.append(navigation)
+    keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="adm_section:users")])
+    await query.edit_message_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
+
+
+async def handle_support_user_callback(update, context, data: str) -> None:
+    query = update.callback_query
+    user = update.effective_user
+    db_clear_support_input_mode("user", user.id)
+    if data in ("support", "support:private") or data.startswith("ticket:"):
+        context.user_data["support_return_to"] = (
+            "private_sub" if data == "support:private" else "main_menu"
+        )
+        conversation = db_get_or_create_support_conversation(
+            user.id, user.username or "", user.first_name or ""
+        )
+        await _show_user_conversation(query, context, user, int(conversation["id"]), -1)
+        view = db_get_support_conversation_view(int(conversation["id"]), "user", user.id)
+        if view:
+            db_set_support_conversation_view(
+                int(conversation["id"]),
+                "user",
+                user.id,
+                int(view["chat_id"]),
+                int(view["message_id"]),
+                True,
+            )
+        return
+    parts = data.split(":")
+    try:
+        if len(parts) == 3 and parts[0] == "conversation" and parts[1] == "notify":
+            await _open_notification_conversation(query, context, user, int(parts[2]), "user")
+            return
+        if len(parts) == 4 and parts[0] == "conversation" and parts[1] == "view":
+            await _show_user_conversation(query, context, user, int(parts[2]), int(parts[3]))
+            return
+        if len(parts) == 3 and parts[0] == "conversation" and parts[1] == "send":
+            conversation_id = int(parts[2])
+            conversation = db_get_support_conversation(conversation_id)
+            if conversation is None or int(conversation["user_id"]) != int(user.id):
+                await query.edit_message_text("لم أجد محادثتك في سجلّك.")
+                return
+            prompt = "أرسل رسالتك الآن. سيحفظها البوت في المحادثة ثم يحذفها من هذه الدردشة."
+            await query.edit_message_text(
+                prompt,
+                reply_markup=InlineKeyboardMarkup(
+                    [
+                        [
+                            InlineKeyboardButton(
+                                "إلغاء والعودة للمحادثة",
+                                callback_data=f"conversation:cancel:{conversation_id}",
+                            )
+                        ]
+                    ]
+                ),
+            )
+            message_id = _query_message_id(query)
+            if message_id:
+                db_set_support_conversation_view(
+                    conversation_id, "user", user.id, user.id, message_id, True
+                )
+            return
+        if len(parts) == 3 and parts[0] == "conversation" and parts[1] == "cancel":
+            conversation_id = int(parts[2])
+            await _show_user_conversation(query, context, user, conversation_id, -1)
+            return
+    except (TypeError, ValueError):
+        pass
+    await query.edit_message_text("تعذر فتح المحادثة. استخدم زر تواصل معنا من القائمة الرئيسية.")
+
+
+async def handle_support_admin_callback(update, context, data: str) -> None:
+    query = update.callback_query
+    admin = update.effective_user
+    db_clear_support_input_mode("admin", admin.id)
+    if data.startswith(("adm_tickets:", "adm_ticket:")):
+        await _show_admin_conversations(query, 0)
+        return
+    parts = data.split(":")
+    try:
+        if parts[0] == "adm_conversations" and len(parts) == 2:
+            await _show_admin_conversations(query, int(parts[1]))
+            return
+        if parts[0] != "adm_conversation" or len(parts) < 3:
+            raise ValueError
+        action = parts[1]
+        conversation_id = int(parts[2])
+        if action == "notify" and len(parts) == 3:
+            await _open_notification_conversation(query, context, admin, conversation_id, "admin")
+            return
+        if action == "view" and len(parts) == 4:
+            await _show_admin_conversation(query, context, admin, conversation_id, int(parts[3]))
+            return
+        conversation = db_get_support_conversation(conversation_id)
+        if conversation is None:
+            await query.edit_message_text(
+                "لم أجد هذه المحادثة.",
+                reply_markup=InlineKeyboardMarkup(
+                    [
+                        [
+                            InlineKeyboardButton(
+                                "📬 قائمة المحادثات", callback_data="adm_conversations:0"
+                            )
+                        ]
+                    ]
+                ),
+            )
+            return
+        if action == "send":
+            prompt = f"اكتب ردك للمحادثة مع المستخدم {conversation['user_id']}. سيُحفظ في السجل وتُحذف رسالتك بعد حفظها."
+            await query.edit_message_text(
+                prompt,
+                reply_markup=InlineKeyboardMarkup(
+                    [
+                        [
+                            InlineKeyboardButton(
+                                "إلغاء والعودة للمحادثة",
+                                callback_data=f"adm_conversation:cancel:{conversation_id}",
+                            )
+                        ]
+                    ]
+                ),
+            )
+            message_id = _query_message_id(query)
+            if message_id:
+                db_set_support_conversation_view(
+                    conversation_id, "admin", admin.id, admin.id, message_id, True
+                )
+            return
+        if action == "cancel":
+            await _show_admin_conversation(query, context, admin, conversation_id, -1)
+            return
+    except (TypeError, ValueError):
+        pass
+    await query.edit_message_text(
+        "بيانات المحادثة غير صالحة.",
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton("📬 قائمة المحادثات", callback_data="adm_conversations:0")]]
+        ),
+    )
+
+
+async def _edit_saved_view(context, conversation_id: int, role: str, viewer_id: int) -> bool:
+    view = db_get_support_conversation_view(conversation_id, role, viewer_id)
+    conversation = db_get_support_conversation(conversation_id)
+    if view is None or conversation is None:
+        return False
+    messages = db_get_support_conversation_messages(conversation_id)
+    pages = conversation_transcript_pages(messages, role)
+    return_to = (
+        context.user_data.get("support_return_to", "main_menu") if role == "user" else "main_menu"
+    )
+    text, keyboard, _ = _conversation_display(
+        conversation_id, messages, len(pages) - 1, role, return_to
+    )
+    if role == "admin":
+        display_name = (
+            " ".join(
+                part
+                for part in (
+                    str(conversation["first_name"] or ""),
+                    ("@" + str(conversation["username"])) if conversation["username"] else "",
+                )
+                if part
+            )
+            or "مستخدم"
+        )
+        text = f"المستخدم: {escape(display_name)} — ID: {conversation['user_id']}\n" + text
+    try:
+        await context.bot.edit_message_text(
+            chat_id=int(view["chat_id"]),
+            message_id=int(view["message_id"]),
+            text=text,
+            reply_markup=keyboard,
+            parse_mode="HTML",
+        )
+        return True
+    except TelegramError:
+        logger.info(
+            "Could not refresh saved %s conversation view conversation_id=%s viewer_id=%s",
+            role,
+            conversation_id,
+            viewer_id,
+            exc_info=True,
+        )
+        return False
+
+
+async def _send_fallback_conversation_view(
+    context, conversation_id: int, role: str, viewer_id: int
+) -> bool:
+    conversation = db_get_support_conversation(conversation_id)
+    if conversation is None:
+        return False
+    messages = db_get_support_conversation_messages(conversation_id)
+    pages = conversation_transcript_pages(messages, role)
+    return_to = (
+        context.user_data.get("support_return_to", "main_menu") if role == "user" else "main_menu"
+    )
+    text, keyboard, _ = _conversation_display(
+        conversation_id, messages, len(pages) - 1, role, return_to
+    )
+    if role == "admin":
+        name = str(conversation["first_name"] or "مستخدم")
+        text = f"المستخدم: {escape(name)} — ID: {conversation['user_id']}\n" + text
+    try:
+        sent = await context.bot.send_message(
+            chat_id=viewer_id, text=text, reply_markup=keyboard, parse_mode="HTML"
+        )
+        message_id = getattr(sent, "message_id", None)
+        if message_id:
+            db_set_support_conversation_view(
+                conversation_id, role, viewer_id, viewer_id, message_id, False
+            )
+        return bool(message_id)
+    except TelegramError:
+        logger.info(
+            "Could not send fallback conversation view conversation_id=%s viewer_id=%s",
+            conversation_id,
+            viewer_id,
+            exc_info=True,
+        )
+        return False
+
+
+async def _refresh_counterparts(context, conversation_id: int, sender_role: str) -> None:
+    recipient_role = "admin" if sender_role == "user" else "user"
+    if recipient_role == "admin":
+        viewers = db_list_support_conversation_views(conversation_id, "admin")
+        for view in viewers:
+            await _edit_saved_view(context, conversation_id, "admin", int(view["viewer_id"]))
+    else:
+        conversation = db_get_support_conversation(conversation_id)
+        if conversation is not None:
+            await _edit_saved_view(context, conversation_id, "user", int(conversation["user_id"]))
+    await _notify_conversation_arrival(context, conversation_id, sender_role)
+
+
+async def _retire_support_notifications(context, conversation_id: int, recipient_role: str) -> None:
+    """Close the current unread alert when its recipient sends a reply."""
+    for notification in db_list_support_conversation_notifications(conversation_id, recipient_role):
+        try:
+            count = int(notification["message_count"])
+            await context.bot.edit_message_text(
+                chat_id=int(notification["chat_id"]),
+                message_id=int(notification["message_id"]),
+                text=f"✅ تم الرد على {count} رسالة في هذه المحادثة.",
+            )
+        except TelegramError:
+            logger.info(
+                "Could not close old support notification conversation_id=%s recipient_id=%s",
+                conversation_id,
+                notification["recipient_id"],
+                exc_info=True,
+            )
+        finally:
+            db_delete_support_conversation_notification(
+                conversation_id, recipient_role, int(notification["recipient_id"])
+            )
+
+
+async def _open_notification_conversation(
+    query, context, viewer, conversation_id: int, role: str
+) -> None:
+    """Open the thread in its saved card while leaving the alert available for updates."""
+    conversation = db_get_support_conversation(conversation_id)
+    if conversation is None or (role == "user" and int(conversation["user_id"]) != int(viewer.id)):
+        await query.answer("لم أجد هذه المحادثة.", show_alert=True)
+        return
+    messages = db_get_support_conversation_messages(conversation_id)
+    return_to = (
+        context.user_data.get("support_return_to", "main_menu") if role == "user" else "main_menu"
+    )
+    text, keyboard, _ = _conversation_display(conversation_id, messages, -1, role, return_to)
+    if role == "admin":
+        display_name = (
+            " ".join(
+                part
+                for part in (
+                    str(conversation["first_name"] or ""),
+                    ("@" + str(conversation["username"])) if conversation["username"] else "",
+                )
+                if part
+            )
+            or "مستخدم"
+        )
+        text = f"المستخدم: {escape(display_name)} — ID: {conversation['user_id']}\n" + text
+    view = db_get_support_conversation_view(conversation_id, role, int(viewer.id))
+    saved_message_id = None
+    if view:
+        try:
+            await context.bot.edit_message_text(
+                chat_id=int(view["chat_id"]),
+                message_id=int(view["message_id"]),
+                text=text,
+                reply_markup=keyboard,
+                parse_mode="HTML",
+            )
+            saved_message_id = int(view["message_id"])
+        except TelegramError:
+            logger.info(
+                "Could not reopen saved support card conversation_id=%s",
+                conversation_id,
+                exc_info=True,
+            )
+    if saved_message_id is None:
+        sent = await context.bot.send_message(
+            chat_id=int(viewer.id), text=text, reply_markup=keyboard, parse_mode="HTML"
+        )
+        saved_message_id = int(sent.message_id)
+    db_set_support_conversation_view(
+        conversation_id,
+        role,
+        int(viewer.id),
+        int(viewer.id),
+        saved_message_id,
+        role == "user",
+    )
+    await query.answer()
+
+
+async def _notify_conversation_arrival(context, conversation_id: int, sender_role: str) -> None:
+    conversation = db_get_support_conversation(conversation_id)
+    if conversation is None:
+        return
+
+    # A reply ends the previous unread burst for its sender. The next message
+    # in the other direction starts a fresh alert rather than reusing the old one.
+    await _retire_support_notifications(context, conversation_id, sender_role)
+
+    messages = db_get_support_conversation_messages(conversation_id)
+    snippet = " ".join(str(messages[-1]["message"] or "").split())[:180] if messages else ""
+    if sender_role == "user":
+        display_name = (
+            " ".join(
+                part
+                for part in (
+                    str(conversation["first_name"] or ""),
+                    ("@" + str(conversation["username"])) if conversation["username"] else "",
+                )
+                if part
+            )
+            or "مستخدم"
+        )
+        recipients = [("admin", int(admin_id)) for admin_id in ADMIN_IDS]
+        callback_data = f"adm_conversation:notify:{conversation_id}"
+    else:
+        recipients = [("user", int(conversation["user_id"]))]
+        callback_data = f"conversation:notify:{conversation_id}"
+
+    for role, recipient_id in recipients:
+        state = db_get_support_conversation_notification(conversation_id, role, recipient_id)
+        count = (
+            int(state["message_count"]) + 1 if state and state["sender_role"] == sender_role else 1
+        )
+        if sender_role == "user":
+            text = (
+                f"🔔 رسالة دعم جديدة من {display_name} (ID: {conversation['user_id']})\n"
+                f"عدد الرسائل الجديدة: {count}"
+            )
+            if snippet:
+                text += f"\n{snippet}"
+        else:
+            count_text = (
+                "وصل رد جديد" if count == 1 else "وصل ردّان" if count == 2 else f"وصل {count} ردود"
+            )
+            text = f"🔔 {count_text} من الإدارة في محادثة الدعم."
+        markup = InlineKeyboardMarkup(
+            [[InlineKeyboardButton("فتح المحادثة 📬", callback_data=callback_data)]]
+        )
+
+        if state and state["sender_role"] == sender_role:
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=int(state["chat_id"]),
+                    message_id=int(state["message_id"]),
+                    text=text,
+                    reply_markup=markup,
+                )
+                db_set_support_conversation_notification(
+                    conversation_id,
+                    role,
+                    recipient_id,
+                    sender_role,
+                    int(state["chat_id"]),
+                    int(state["message_id"]),
+                    count,
+                )
+                continue
+            except TelegramError:
+                logger.info(
+                    "Could not update support notification conversation_id=%s recipient_id=%s; sending a replacement",
+                    conversation_id,
+                    recipient_id,
+                    exc_info=True,
+                )
+
+        try:
+            sent = await context.bot.send_message(
+                chat_id=recipient_id, text=text, reply_markup=markup
+            )
+            db_set_support_conversation_notification(
+                conversation_id,
+                role,
+                recipient_id,
+                sender_role,
+                recipient_id,
+                int(sent.message_id),
+                count,
+            )
+        except TelegramError:
+            logger.info(
+                "Could not send support arrival notification conversation_id=%s recipient_id=%s",
+                conversation_id,
+                recipient_id,
+                exc_info=True,
+            )
+
+
+async def _delete_input_message(update) -> None:
+    message = getattr(update, "effective_message", None) or getattr(update, "message", None)
+    if message is None:
+        return
+    try:
+        await message.delete()
+    except TelegramError:
+        logger.info(
+            "Support input saved, but Telegram did not allow deleting the submitted message",
+            exc_info=True,
+        )
+
+
+async def handle_support_user_input(update, context, text: str) -> bool:
+    user = update.effective_user
+    conversation = db_get_pending_support_input("user", user.id)
+    if conversation is None:
+        return False
+    message, kind = message_content(getattr(update, "effective_message", None))
+    message = str(text or "").strip() or message
+    if not message or len(message) > 3500:
+        view = db_get_support_conversation_view(int(conversation["id"]), "user", user.id)
+        if view:
+            try:
+                error_text = (
+                    "اكتب رسالة غير فارغة لا تتجاوز 3500 حرف، أو ألغِ الإرسال من الزر أدناه."
+                )
+                await context.bot.edit_message_text(
+                    chat_id=int(view["chat_id"]),
+                    message_id=int(view["message_id"]),
+                    text=error_text,
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "إلغاء والعودة للمحادثة",
+                                    callback_data=f"conversation:cancel:{conversation['id']}",
+                                )
+                            ]
+                        ]
+                    ),
+                )
+            except TelegramError:
+                pass
+        return True
+    conversation_id = int(conversation["id"])
+    if not db_add_support_conversation_message(conversation_id, user.id, "user", message):
+        return True
+    await capture_user_message(
+        update, context, user, source="support", notify_admins=False, delete_original=False
+    )
+    if kind not in {"text", "forwarded", "unknown"}:
+        await _copy_attachment_to_admins(update, context, user, kind)
+    await _delete_input_message(update)
+    if not await _edit_saved_view(context, conversation_id, "user", user.id):
+        await _send_fallback_conversation_view(context, conversation_id, "user", user.id)
+    view = db_get_support_conversation_view(conversation_id, "user", user.id)
+    if view:
+        db_set_support_conversation_view(
+            conversation_id, "user", user.id, int(view["chat_id"]), int(view["message_id"]), True
+        )
+    await _refresh_counterparts(context, conversation_id, "user")
+    return True
+
+
+async def handle_support_admin_input(update, context, text: str) -> bool:
+    admin = update.effective_user
+    conversation = db_get_pending_support_input("admin", admin.id)
+    if conversation is None:
+        return False
+    message = (text or "").strip()
+    if not message or len(message) > 3500:
+        view = db_get_support_conversation_view(int(conversation["id"]), "admin", admin.id)
+        if view:
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=int(view["chat_id"]),
+                    message_id=int(view["message_id"]),
+                    text="اكتب رداً غير فارغ لا يتجاوز 3500 حرف، أو ألغِ الإرسال من الزر أدناه.",
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "إلغاء والعودة للمحادثة",
+                                    callback_data=f"adm_conversation:cancel:{conversation['id']}",
+                                )
+                            ]
+                        ]
+                    ),
+                )
+            except TelegramError:
+                pass
+        return True
+    conversation_id = int(conversation["id"])
+    if not db_add_support_conversation_message(conversation_id, admin.id, "admin", message):
+        return True
+    db_clear_support_input_mode("admin", admin.id)
+    await _delete_input_message(update)
+    if not await _edit_saved_view(context, conversation_id, "admin", admin.id):
+        await _send_fallback_conversation_view(context, conversation_id, "admin", admin.id)
+    await _refresh_counterparts(context, conversation_id, "admin")
+    return True
+
+
+
+================================================
+FILE: utils/__init__.py
+================================================
+"""Bot utility helpers."""
+
+
+
+================================================
+FILE: utils/anti_spam.py
+================================================
+"""Memory-bounded anti-spam tracking."""
+
+import logging
+import time
+from collections import defaultdict
+from telegram.ext import ContextTypes
+from config import ADMIN_IDS
+
+logger = logging.getLogger(__name__)
+spam_tracker: dict = defaultdict(list)
+SPAM_MAX_MESSAGES = 5
+SPAM_WINDOW_SECONDS = 10
+SPAM_MUTE_SECONDS = 30
+spam_warned: dict = {}
+mute_until: dict[int, float] = {}
+
+
+def is_spamming(user_id: int) -> bool:
+    """يتحقق من الإغراق ويطبق مهلة الإسكات."""
+    if user_id in ADMIN_IDS:
+        return False
+
+    now = time.monotonic()
+
+    muted_until = mute_until.get(user_id)
+    if muted_until is not None:
+        if now < muted_until:
+            return True
+        mute_until.pop(user_id, None)
+
+    spam_tracker[user_id] = [
+        timestamp for timestamp in spam_tracker[user_id] if now - timestamp < SPAM_WINDOW_SECONDS
+    ]
+    spam_tracker[user_id].append(now)
+
+    if len(spam_tracker[user_id]) > SPAM_MAX_MESSAGES:
+        mute_until[user_id] = now + SPAM_MUTE_SECONDS
+        return True
+
+    return False
+
+
+def cleanup_spam_trackers(context: ContextTypes.DEFAULT_TYPE | None = None) -> None:
+    """Discard expired tracker entries so inactive users do not accumulate forever."""
+    now = time.monotonic()
+    expired = [
+        user_id
+        for user_id, timestamps in spam_tracker.items()
+        if not timestamps or now - timestamps[-1] >= SPAM_WINDOW_SECONDS
+    ]
+    for user_id in expired:
+        spam_tracker.pop(user_id, None)
+    for user_id, warned_at in list(spam_warned.items()):
+        if now - warned_at >= SPAM_MUTE_SECONDS:
+            spam_warned.pop(user_id, None)
+    for user_id, muted_until in list(mute_until.items()):
+        if now >= muted_until:
+            mute_until.pop(user_id, None)
+
+
